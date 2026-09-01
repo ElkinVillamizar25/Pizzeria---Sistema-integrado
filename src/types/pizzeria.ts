@@ -2,7 +2,7 @@ export interface Producto {
     id: number;
     nombre: string;
     precio: number;
-    categoria: 'Pizza' | 'Bebida' | 'Adicional';
+    categoria: 'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones';
     disponible: boolean;
   }
   
@@ -34,7 +34,7 @@ export interface ProductoMenu {
   id: number;
   nombre: string;
   precio: number;
-  categoria: 'Pizza' | 'Bebida' | 'Adicional';
+  categoria: 'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones';
   descripcion?: string;
   disponible: boolean;
 }

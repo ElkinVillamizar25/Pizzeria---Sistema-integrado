@@ -18,7 +18,7 @@ export const GestorMenu = ({
   const [idEditando, setIdEditando] = useState<number | null>(null);
   const [nombre, setNombre] = useState('');
   const [precio, setPrecio] = useState('');
-  const [categoria, setCategoria] = useState<'Pizza' | 'Bebida' | 'Adicional'>('Pizza');
+  const [categoria, setCategoria] = useState<'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones'>('Pizzas De Autor');
   const [descripcion, setDescripcion] = useState('');
 
   const handleSubmit = (e: SyntheticEvent) => {
@@ -71,7 +71,7 @@ export const GestorMenu = ({
     setIdEditando(null);
     setNombre('');
     setPrecio('');
-    setCategoria('Pizza');
+    setCategoria('Pizzas De Autor');
     setDescripcion('');
   };
 
@@ -120,9 +120,11 @@ export const GestorMenu = ({
               onChange={(e) => setCategoria(e.target.value as any)}
               style={estilos.input}
             >
-              <option value="Pizza">🍕 Pizza</option>
-              <option value="Bebida">🥤 Bebida</option>
-              <option value="Adicional">🧀 Adicional / Acompañante</option>
+              <option value="Pizzas De Autor">🍕 Pizzas De Autor</option>
+              <option value="Pizzas Tradicionales">🍕 Pizzas Tradicionales</option>
+              <option value="Combos">🍕🥤 Combos</option>
+              <option value="Bebidas">🥤 Bebidas</option>
+              <option value="Adiciones">🧀 Adiciones</option>
             </select>
           </div>
 

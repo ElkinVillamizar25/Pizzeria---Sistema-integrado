@@ -10,7 +10,7 @@ export const MenuProductos = ({ productos, onAgregarAlCarrito }: MenuProductosPr
   const productosDisponibles = productos.filter((p) => p.disponible);
 
   // Categorías presentes en la lista disponible
-  const categorias = ['Pizza', 'Bebida', 'Adicional'] as const;
+  const categorias = ['Pizzas De Autor', 'Pizzas Tradicionales', 'Combos' ,'Bebidas', 'Adiciones'] as const;
 
   if (productosDisponibles.length === 0) {
     return (
@@ -34,7 +34,7 @@ export const MenuProductos = ({ productos, onAgregarAlCarrito }: MenuProductosPr
         return (
           <div key={cat} style={estilos.grupoCategoria}>
             <h3 style={estilos.tituloCategoria}>
-              {cat === 'Pizza' ? '🍕 Pizzas' : cat === 'Bebida' ? '🥤 Bebidas' : '🧀 Adicionales'}
+              {cat === 'Pizzas De Autor' ? '🍕 Pizzas De Autor' : cat === 'Pizzas Tradicionales' ? '🍕 Pizzas Tradicionales' : cat === 'Combos' ? '🍕🥤 Combos': cat === 'Bebidas' ? '🥤 Bebidas' : cat === 'Adiciones' ? '🧀 Adiciones' : cat}
             </h3>
 
             <div style={estilos.grid}>

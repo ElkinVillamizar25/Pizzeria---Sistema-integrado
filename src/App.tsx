@@ -18,10 +18,10 @@ const CLAVE_LOCALSTORAGE_CLIENTES = 'TOSCA_PIZZA_CLIENTES_V1';
 const CLAVE_LOCALSTORAGE_PRODUCTOS = 'TOSCA_PIZZA_PRODUCTOS_V1';
 
 const MENU_INICIAL: ProductoMenu[] = [
-  { id: 1, nombre: 'Pizza La Traviesa', precio: 38000, categoria: 'Pizza', disponible: true },
-  { id: 2, nombre: 'Pizza La Callejera', precio: 36000, categoria: 'Pizza', disponible: true },
-  { id: 3, nombre: 'Kola Román 1.5L', precio: 6000, categoria: 'Bebida', disponible: true },
-  { id: 4, nombre: 'Quatro 1.5L', precio: 6000, categoria: 'Bebida', disponible: true },
+  { id: 1, nombre: 'Pizza La Traviesa', precio: 38000, categoria: 'Pizzas De Autor', disponible: true },
+  { id: 2, nombre: 'Jamon Y Queso', precio: 17000, categoria: 'Pizzas Tradicionales', disponible: true },
+  { id: 3, nombre: 'Kola Román 1.5L', precio: 6000, categoria: 'Bebidas', disponible: true },
+  { id: 4, nombre: 'Quatro 1.5L', precio: 6000, categoria: 'Bebidas', disponible: true },
 ];
 
 export function App() {
@@ -41,31 +41,34 @@ export function App() {
       return [];
     }
   });
-  const [productos, setProductos] = useState<Producto[]>(() => {
-    const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PRODUCTOS);
-    if (!guardados) return MENU_INICIAL;
-    try {
-      return JSON.parse(guardados);
-    } catch {
-      return MENU_INICIAL;
-    }
-  });
+    // 1. Corregimos el tipado del useState para usar ProductoMenu
+    const [productos, setProductos] = useState<ProductoMenu[]>(() => {
+      const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PRODUCTOS);
+      if (!guardados) return MENU_INICIAL;
+      try {
+        return JSON.parse(guardados);
+      } catch {
+        return MENU_INICIAL;
+      }
+    });
+    
+    useEffect(() => {
+      localStorage.setItem(CLAVE_LOCALSTORAGE_PRODUCTOS, JSON.stringify(productos));
+    }, [productos]);
+    
+    // 2. Corregimos el tipo del parámetro en las funciones del CRUD
+    const handleAgregarProducto = (nuevo: ProductoMenu) => {
+      setProductos((prev) => [nuevo, ...prev]);
+    };
+    
+    const handleEditarProducto = (editado: ProductoMenu) => {
+      setProductos((prev) => prev.map((p) => (p.id === editado.id ? editado : p)));
+    };
+    
+    const handleEliminarProducto = (id: number) => {
+      setProductos((prev) => prev.filter((p) => p.id !== id));
+    };
   
-  useEffect(() => {
-    localStorage.setItem(CLAVE_LOCALSTORAGE_PRODUCTOS, JSON.stringify(productos));
-  }, [productos]);
-  
-  const handleAgregarProducto = (nuevo: Producto) => {
-    setProductos((prev) => [nuevo, ...prev]);
-  };
-  
-  const handleEditarProducto = (editado: Producto) => {
-    setProductos((prev) => prev.map((p) => (p.id === editado.id ? editado : p)));
-  };
-  
-  const handleEliminarProducto = (id: number) => {
-    setProductos((prev) => prev.filter((p) => p.id !== id));
-  };
   // Guardar clientes en localStorage cuando cambie el arreglo
   useEffect(() => {
     localStorage.setItem(CLAVE_LOCALSTORAGE_CLIENTES, JSON.stringify(clientes));
