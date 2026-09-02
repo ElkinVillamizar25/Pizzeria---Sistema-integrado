@@ -9,7 +9,7 @@ export interface Producto {
   export interface DatosCliente {
     nombre: string;
     direccion: string;
-    metodoPago: string;
+    metodoPago: 'Efectivo' | 'Transferencia';
   }
   
   export interface ItemCarrito {

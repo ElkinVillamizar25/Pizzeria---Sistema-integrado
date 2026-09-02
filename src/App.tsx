@@ -143,6 +143,7 @@ export function App() {
         cliente: cliente,
         items: carrito,
         total: totalPagar,
+        metodoPago:  cliente.metodoPago, 
         estado: 'Pendiente',
         fechaCreacion: Date.now(),
       };
@@ -193,7 +194,7 @@ export function App() {
                 <FormularioCliente onGuardarCliente={(datos) => setCliente(datos)} />
               ) : (
                 <div style={estilos.bannerCliente}>
-                  <span>👤 <strong>{cliente.nombre}</strong> ({cliente.direccion})</span>
+                  <span>👤 <strong>{cliente.nombre}</strong> ({cliente.direccion}) ({cliente.metodoPago})</span>
                   <button onClick={() => setCliente(null)} style={estilos.btnEditar}>Editar Datos</button>
                 </div>
               )}

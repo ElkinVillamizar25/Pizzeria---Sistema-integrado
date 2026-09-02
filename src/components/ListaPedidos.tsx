@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import type { DatosCliente, ItemCarrito } from '../types/pizzeria';
 
 export interface Pedido {
@@ -7,6 +7,7 @@ export interface Pedido {
   cliente: DatosCliente;
   items: ItemCarrito[];
   total: number;
+  metodoPago: 'Efectivo' | 'Transferencia';
   estado: 'Pendiente' | 'En preparación' | 'Entregado';
   fechaCreacion: number; // Date.now() en milisegundos
   fechaEntrega?: number; // Guardará el Date.now() cuando cambie a entregado
@@ -75,7 +76,9 @@ const TemporizadorPedido = ({
     }
   } else {
     colorBadge = '#64748b'; // Gris cuando ya fue entregado
-  }
+  };
+
+  
 
   return (
     <span
@@ -112,6 +115,20 @@ export const ListaPedidos = ({ pedidos, onCambiarEstadoPedido }: ListaPedidosPro
     if (!onCambiarEstadoPedido) return;
     onCambiarEstadoPedido(idPedido, nuevoEstado);
   };
+
+  const totalVentas = pedidos.reduce((ventas, pedido) => ventas + pedido.total, 0);
+   
+  const totalEfectivo = useMemo(() => {
+    return pedidos
+    .filter((pedido) => pedido.metodoPago === 'Efectivo')
+    .reduce((efectivo, pedido) => efectivo + pedido.total, 0)
+   },[pedidos]);
+
+  const totalTransferencias = useMemo(() => {
+    return pedidos
+    .filter((pedido) => pedido.metodoPago === 'Transferencia')
+    .reduce((acc, pedido) => acc + pedido.total, 0)
+   },[pedidos]);
 
   return (
     <div style={{ padding: '20px' }}>
@@ -172,10 +189,18 @@ export const ListaPedidos = ({ pedidos, onCambiarEstadoPedido }: ListaPedidosPro
                 </select>
               )}
             </div>
+           
           </div>
         ))}
       </div>
+      <div  style={estilos.pie}>
+        <h2>Arqueo Caja</h2>
+              <strong>Total Jornada: ${totalVentas.toLocaleString()}</strong>
+              <strong>Total Efectivo: ${totalEfectivo.toLocaleString()}</strong>
+              <strong>Total Transferencias: ${totalTransferencias.toLocaleString()}</strong>
+            </div>
     </div>
+    
   );
 };
 

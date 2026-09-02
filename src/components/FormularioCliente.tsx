@@ -1,11 +1,8 @@
 import { useState, type SyntheticEvent, type ChangeEvent } from 'react';
+import type { DatosCliente } from '../types/pizzeria';
 
-// 1. Interfaz para la estructura del cliente
-export interface DatosCliente {
-  nombre: string;
-  direccion: string;
-  metodoPago: string;
-}
+
+
 
 interface FormularioClienteProps {
   onGuardarCliente: (datos: DatosCliente) => void;
@@ -74,7 +71,7 @@ export const FormularioCliente = ({ onGuardarCliente }: FormularioClienteProps) 
           style={estilos.input}
         >
           <option value="Efectivo">Efectivo</option>
-          <option value="Nequi/Daviplata">Nequi / Daviplata</option>
+          <option value="Transferencia">Transferencia</option>
 
         </select>
       </div>
