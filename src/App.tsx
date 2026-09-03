@@ -9,6 +9,7 @@ import { GestorIngredientes } from './components/GestorIngredientes';
 import { CreadorReceta } from './components/CreadorReceta';
 import { AnalizadorRentabilidad } from './components/AnalizadorRentabilidad';
 import { GestorMenu } from './components/GestorMenu';
+import { ReporteDiario } from './components/ReporteDiario';
 
 // Módulo de Clientes Frecuentes
 import { FormularioClientePizzeria } from './components/clientes/FormularioClientePizzeria';
@@ -41,40 +42,41 @@ export function App() {
       return [];
     }
   });
-    // 1. Corregimos el tipado del useState para usar ProductoMenu
-    const [productos, setProductos] = useState<ProductoMenu[]>(() => {
-      const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PRODUCTOS);
-      if (!guardados) return MENU_INICIAL;
-      try {
-        return JSON.parse(guardados);
-      } catch {
-        return MENU_INICIAL;
-      }
-    });
-    
-    useEffect(() => {
-      localStorage.setItem(CLAVE_LOCALSTORAGE_PRODUCTOS, JSON.stringify(productos));
-    }, [productos]);
-    
-    // 2. Corregimos el tipo del parámetro en las funciones del CRUD
-    const handleAgregarProducto = (nuevo: ProductoMenu) => {
-      setProductos((prev) => [nuevo, ...prev]);
-    };
-    
-    const handleEditarProducto = (editado: ProductoMenu) => {
-      setProductos((prev) => prev.map((p) => (p.id === editado.id ? editado : p)));
-    };
-    
-    const handleEliminarProducto = (id: number) => {
-      setProductos((prev) => prev.filter((p) => p.id !== id));
-    };
-  
+
+  // Estado global de Productos
+  const [productos, setProductos] = useState<ProductoMenu[]>(() => {
+    const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PRODUCTOS);
+    if (!guardados) return MENU_INICIAL;
+    try {
+      return JSON.parse(guardados);
+    } catch {
+      return MENU_INICIAL;
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(CLAVE_LOCALSTORAGE_PRODUCTOS, JSON.stringify(productos));
+  }, [productos]);
+
   // Guardar clientes en localStorage cuando cambie el arreglo
   useEffect(() => {
     localStorage.setItem(CLAVE_LOCALSTORAGE_CLIENTES, JSON.stringify(clientes));
   }, [clientes]);
 
   const location = useLocation();
+
+  // Funciones del CRUD de Menú
+  const handleAgregarProducto = (nuevo: ProductoMenu) => {
+    setProductos((prev) => [nuevo, ...prev]);
+  };
+
+  const handleEditarProducto = (editado: ProductoMenu) => {
+    setProductos((prev) => prev.map((p) => (p.id === editado.id ? editado : p)));
+  };
+
+  const handleEliminarProducto = (id: number) => {
+    setProductos((prev) => prev.filter((p) => p.id !== id));
+  };
 
   // Función auxiliar para resaltar el enlace activo según la URL actual
   const obtenerEstiloLink = (path: string) => {
@@ -143,7 +145,7 @@ export function App() {
         cliente: cliente,
         items: carrito,
         total: totalPagar,
-        metodoPago:  cliente.metodoPago, 
+        metodoPago: cliente.metodoPago,
         estado: 'Pendiente',
         fechaCreacion: Date.now(),
       };
@@ -165,6 +167,11 @@ export function App() {
     );
   };
 
+  // Lógica para Cierre de Caja
+  const handleReiniciarJornada = () => {
+    setHistorialPedidos([]);
+  };
+
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', padding: '20px', fontFamily: 'sans-serif' }}>
       <header style={{ textAlign: 'center', marginBottom: '20px' }}>
@@ -177,6 +184,7 @@ export function App() {
         <Link to="/menu" style={obtenerEstiloLink('/menu')}>🍕 Gestor Menú</Link>
         <Link to="/mesas" style={obtenerEstiloLink('/mesas')}>📋 Control de Mesas</Link>
         <Link to="/cocina" style={obtenerEstiloLink('/cocina')}>👨‍🍳 Cocina ({historialPedidos.length})</Link>
+        <Link to="/reporte" style={obtenerEstiloLink('/reporte')}>📈 Reporte Diario</Link>
         <Link to="/clientes" style={obtenerEstiloLink('/clientes')}>👥 Clientes ({clientes.length})</Link>
         <Link to="/ingredientes" style={obtenerEstiloLink('/ingredientes')}>🥛 Costeador</Link>
         <Link to="/calculador" style={obtenerEstiloLink('/calculador')}>🧮 Crear Receta</Link>
@@ -194,7 +202,7 @@ export function App() {
                 <FormularioCliente onGuardarCliente={(datos) => setCliente(datos)} />
               ) : (
                 <div style={estilos.bannerCliente}>
-                  <span>👤 <strong>{cliente.nombre}</strong> ({cliente.direccion}) ({cliente.metodoPago})</span>
+                  <span>👤 <strong>{cliente.nombre}</strong> ({cliente.direccion}) - 💳 Pago: {cliente.metodoPago || 'Efectivo'}</span>
                   <button onClick={() => setCliente(null)} style={estilos.btnEditar}>Editar Datos</button>
                 </div>
               )}
@@ -202,8 +210,9 @@ export function App() {
               <hr style={{ margin: '20px 0' }} />
 
               <MenuProductos
-              productos={productos}
-              onAgregarAlCarrito={handleAgregarAlCarrito} />
+                productos={productos}
+                onAgregarAlCarrito={handleAgregarAlCarrito}
+              />
 
               <hr style={{ margin: '20px 0' }} />
 
@@ -237,21 +246,23 @@ export function App() {
           }
         />
 
-        {/* RUTA 2: GESTIÓN DE MESAS */}
-        <Route path="/mesas" element={<GestorMesas />} />
+        {/* RUTA 2: GESTOR DE MENÚ */}
         <Route
-  path="/menu"
-  element={
-    <GestorMenu
-      productos={productos}
-      onAgregarProducto={handleAgregarProducto}
-      onEditarProducto={handleEditarProducto}
-      onEliminarProducto={handleEliminarProducto}
-    />
-  }
-/>
+          path="/menu"
+          element={
+            <GestorMenu
+              productos={productos}
+              onAgregarProducto={handleAgregarProducto}
+              onEditarProducto={handleEditarProducto}
+              onEliminarProducto={handleEliminarProducto}
+            />
+          }
+        />
 
-        {/* RUTA 3: VISTA DE COCINA / PEDIDOS */}
+        {/* RUTA 3: GESTIÓN DE MESAS */}
+        <Route path="/mesas" element={<GestorMesas />} />
+
+        {/* RUTA 4: VISTA DE COCINA / PEDIDOS */}
         <Route
           path="/cocina"
           element={
@@ -262,7 +273,18 @@ export function App() {
           }
         />
 
-        {/* RUTA 4: DIRECTORIO DE CLIENTES */}
+        {/* RUTA 5: REPORTE DIARIO Y CIERRE DE CAJA */}
+        <Route
+          path="/reporte"
+          element={
+            <ReporteDiario
+              pedidos={historialPedidos}
+              onReiniciarJornada={handleReiniciarJornada}
+            />
+          }
+        />
+
+        {/* RUTA 6: DIRECTORIO DE CLIENTES */}
         <Route
           path="/clientes"
           element={
@@ -277,7 +299,7 @@ export function App() {
           }
         />
 
-        {/* RUTA 5: OTROS MÓDULOS */}
+        {/* RUTA 7: OTROS MÓDULOS */}
         <Route path="/ingredientes" element={<GestorIngredientes />} />
         <Route path="/calculador" element={<CreadorReceta />} />
         <Route path="/analizador" element={<AnalizadorRentabilidad />} />

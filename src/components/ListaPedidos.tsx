@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import type { DatosCliente, ItemCarrito } from '../types/pizzeria';
+import type { DatosCliente, ItemCarrito, MetodoPago } from '../types/pizzeria';
 
 export interface Pedido {
   id: number;
@@ -8,9 +8,10 @@ export interface Pedido {
   items: ItemCarrito[];
   total: number;
   metodoPago: 'Efectivo' | 'Transferencia';
-  estado: 'Pendiente' | 'En preparación' | 'Entregado';
+  estado: 'Pendiente' | 'En preparación' | 'Entregado' | 'Cancelado';
   fechaCreacion: number; // Date.now() en milisegundos
   fechaEntrega?: number; // Guardará el Date.now() cuando cambie a entregado
+  MetodoPago?: MetodoPago;
 }
 
 interface ListaPedidosProps {
@@ -186,6 +187,7 @@ export const ListaPedidos = ({ pedidos, onCambiarEstadoPedido }: ListaPedidosPro
                   <option value="Pendiente">Pendiente</option>
                   <option value="En preparación">En preparación</option>
                   <option value="Entregado">Entregado</option>
+                  <option value="Cancelado">Cancelado</option>
                 </select>
               )}
             </div>

@@ -5,11 +5,16 @@ export interface Producto {
     categoria: 'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones';
     disponible: boolean;
   }
+
+
+  export type MetodoPago = 'Efectivo' | 'Transferencia';
+
+  
   
   export interface DatosCliente {
     nombre: string;
     direccion: string;
-    metodoPago: 'Efectivo' | 'Transferencia';
+    metodoPago: MetodoPago ;
   }
   
   export interface ItemCarrito {
