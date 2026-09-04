@@ -18,8 +18,11 @@ export interface Producto {
   }
   
   export interface ItemCarrito {
-    producto: Producto;
+    idUnico: string;
+    producto: ProductoMenu;
     cantidad: number;
+    adiciones: ProductoMenu[];
+    subtotal: number;
   }
 
   export type CanalPedido = 'Domicilio' | 'Para Llevar' | 'Mesa';
@@ -39,7 +42,7 @@ export interface ProductoMenu {
   id: number;
   nombre: string;
   precio: number;
-  categoria: 'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones';
+  categoria: string; // 'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones';
   descripcion?: string;
   disponible: boolean;
 }

@@ -1,147 +1,219 @@
 
-import type { ProductoMenu } from '../types/pizzeria';
+// src/components/MenuProductos.tsx
+import { useState } from 'react';
+import type { ProductoMenu, ItemCarrito } from '../types/pizzeria';
 
-interface MenuProductosProps {
-  productos:ProductoMenu[];
-  onAgregarAlCarrito: (producto: ProductoMenu) => void;
+interface Props {
+  productos: ProductoMenu[];
+  onAgregarAlCarrito: (itemCarrito: ItemCarrito) => void;
 }
 
-export const MenuProductos = ({ productos, onAgregarAlCarrito }: MenuProductosProps) => {
-  const productosDisponibles = productos.filter((p) => p.disponible);
+export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
+  // Estado para controlar a qué pizza se le están agregando adiciones
+  const [pizzaSeleccionada, setPizzaSeleccionada] = useState<ProductoMenu | null>(null);
+  const [adicionesElegidas, setAdicionesElegidas] = useState<ProductoMenu[]>([]);
 
-  // Categorías presentes en la lista disponible
-  const categorias = ['Pizzas De Autor', 'Pizzas Tradicionales', 'Combos' ,'Bebidas', 'Adiciones'] as const;
+  // Filtrar adiciones disponibles en el menú
+  const listaAdiciones = productos.filter(
+    (p) => p.categoria.toLowerCase() === 'adiciones' && p.disponible
+  );
 
-  if (productosDisponibles.length === 0) {
-    return (
-      <div style={estilos.vacio}>
-        <p>⚠️ No hay productos disponibles en el menú por el momento.</p>
-      </div>
-    );
-  }
+  // Agregar directamente al carrito (sin adiciones)
+  const handleAgregarDirecto = (producto: ProductoMenu) => {
+    const nuevoItem: ItemCarrito = {
+      idUnico: `${producto.id}-${Date.now()}`,
+      producto,
+      cantidad: 1,
+      adiciones: [],
+      subtotal: producto.precio,
+    };
+    onAgregarAlCarrito(nuevoItem);
+  };
+
+  // Confirmar la pizza con sus adiciones seleccionadas
+  const handleConfirmarConAdiciones = () => {
+    if (!pizzaSeleccionada) return;
+
+    const totalAdiciones = adicionesElegidas.reduce((sum, ad) => sum + ad.precio, 0);
+    const precioTotalUnitario = pizzaSeleccionada.precio + totalAdiciones;
+
+    const nuevoItem: ItemCarrito = {
+      idUnico: `${pizzaSeleccionada.id}-${Date.now()}`,
+      producto: pizzaSeleccionada,
+      cantidad: 1,
+      adiciones: adicionesElegidas,
+      subtotal: precioTotalUnitario,
+    };
+
+    onAgregarAlCarrito(nuevoItem);
+    // Limpiar estado
+    setPizzaSeleccionada(null);
+    setAdicionesElegidas([]);
+  };
+
+  const toggleAdicion = (adicion: ProductoMenu) => {
+    if (adicionesElegidas.some((a) => a.id === adicion.id)) {
+      setAdicionesElegidas((prev) => prev.filter((a) => a.id !== adicion.id));
+    } else {
+      setAdicionesElegidas((prev) => [...prev, adicion]);
+    }
+  };
 
   return (
-    <div style={estilos.contenedor}>
-      <h2 style={estilos.tituloSeccion}>📜 Carta de Tosca Pizza</h2>
+    <div>
+      <h2>🍕 Menú de Productos</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '15px' }}>
+        {productos
+          .filter((p) => p.categoria.toLowerCase() !== 'adiciones')
+          .map((producto) => (
+            <div
+              key={producto.id}
+              style={{
+                border: '1px solid #ccc',
+                padding: '15px',
+                borderRadius: '8px',
+                backgroundColor: producto.disponible ? '#fff' : '#f5f5f5',
+              }}
+            >
+              <h3>{producto.nombre}</h3>
+              <p><strong>${producto.precio.toLocaleString()}</strong></p>
+              <p style={{ fontSize: '12px', color: '#666' }}>{producto.categoria}</p>
 
-      {categorias.map((cat) => {
-        const itemsCategoria = productosDisponibles.filter(
-          (item) => item.categoria === cat
-        );
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
+                <button
+                  onClick={() => handleAgregarDirecto(producto)}
+                  disabled={!producto.disponible}
+                  style={estilos.btnAgregar}
+                >
+                  🛒 Agregar
+                </button>
 
-        if (itemsCategoria.length === 0) return null;
-
-        return (
-          <div key={cat} style={estilos.grupoCategoria}>
-            <h3 style={estilos.tituloCategoria}>
-              {cat === 'Pizzas De Autor' ? '🍕 Pizzas De Autor' : cat === 'Pizzas Tradicionales' ? '🍕 Pizzas Tradicionales' : cat === 'Combos' ? '🍕🥤 Combos': cat === 'Bebidas' ? '🥤 Bebidas' : cat === 'Adiciones' ? '🧀 Adiciones' : cat}
-            </h3>
-
-            <div style={estilos.grid}>
-              {itemsCategoria.map((producto) => (
-                <div key={producto.id} style={estilos.tarjeta}>
-                  <div style={estilos.infoProducto}>
-                    <h4 style={estilos.nombreProducto}>{producto.nombre}</h4>
-                    {producto.descripcion && (
-                      <p style={estilos.descripcion}>{producto.descripcion}</p>
-                    )}
-                    <span style={estilos.precio}>
-                      ${producto.precio.toLocaleString()}
-                    </span>
-                  </div>
-
+                {/* El botón de adición solo se muestra si es una pizza o producto aplicable */}
+                {listaAdiciones.length > 0 && (
                   <button
-                    onClick={() => onAgregarAlCarrito(producto)}
-                    style={estilos.btnAgregar}
+                    onClick={() => {
+                      setPizzaSeleccionada(producto);
+                      setAdicionesElegidas([]);
+                    }}
+                    disabled={!producto.disponible}
+                    style={estilos.btnAdicion}
                   >
-                    + Agregar
+                    ➕ Personalizar / Adición
                   </button>
-                </div>
-              ))}
+                )}
+              </div>
+            </div>
+          ))}
+      </div>
+
+      {/* MODAL DE SELECCIÓN DE ADICIONES */}
+      {pizzaSeleccionada && (
+        <div style={estilos.overlayModal}>
+          <div style={estilos.modal}>
+            <h3>Adiciones para: {pizzaSeleccionada.nombre}</h3>
+            <p>Selecciona las adiciones que deseas incluir:</p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '15px 0' }}>
+              {listaAdiciones.map((adicion) => {
+                const seleccionada = adicionesElegidas.some((a) => a.id === adicion.id);
+                return (
+                  <label
+                    key={adicion.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '8px 12px',
+                      border: seleccionada ? '2px solid #e65100' : '1px solid #ddd',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      backgroundColor: seleccionada ? '#fff3e0' : '#fff',
+                    }}
+                  >
+                    <span>
+                      <input
+                        type="checkbox"
+                        checked={seleccionada}
+                        onChange={() => toggleAdicion(adicion)}
+                        style={{ marginRight: '8px' }}
+                      />
+                      {adicion.nombre}
+                    </span>
+                    <span>+${adicion.precio.toLocaleString()}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button onClick={() => setPizzaSeleccionada(null)} style={estilos.btnCancelar}>
+                Cancelar
+              </button>
+              <button onClick={handleConfirmarConAdiciones} style={estilos.btnConfirmar}>
+                Añadir al Carrito (${(
+                  pizzaSeleccionada.precio +
+                  adicionesElegidas.reduce((sum, a) => sum + a.precio, 0)
+                ).toLocaleString()})
+              </button>
             </div>
           </div>
-        );
-      })}
+        </div>
+      )}
     </div>
   );
-};
+}
 
 const estilos = {
-  contenedor: {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: '20px',
-  },
-  tituloSeccion: {
-    margin: '0 0 8px 0',
-    color: '#0f172a',
-    fontSize: '20px',
-  },
-  vacio: {
-    backgroundColor: '#fffbe3',
-    border: '1px solid #fef08a',
-    color: '#854d0e',
-    padding: '16px',
-    borderRadius: '8px',
-    textAlign: 'center' as const,
-  },
-  grupoCategoria: {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: '10px',
-  },
-  tituloCategoria: {
-    margin: 0,
-    fontSize: '16px',
-    color: '#334155',
-    borderBottom: '2px solid #e2e8f0',
-    paddingBottom: '4px',
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-    gap: '12px',
-  },
-  tarjeta: {
-    backgroundColor: '#ffffff',
-    border: '1px solid #e2e8f0',
-    borderRadius: '8px',
-    padding: '14px',
-    display: 'flex',
-    flexDirection: 'column' as const,
-    justifyContent: 'space-between',
-    gap: '12px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-  },
-  infoProducto: {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: '4px',
-  },
-  nombreProducto: {
-    margin: 0,
-    fontSize: '15px',
-    color: '#0f172a',
-  },
-  descripcion: {
-    margin: 0,
-    fontSize: '12px',
-    color: '#64748b',
-  },
-  precio: {
-    fontSize: '15px',
-    fontWeight: 'bold' as const,
-    color: '#dc2626',
-    marginTop: '4px',
-  },
   btnAgregar: {
-    backgroundColor: '#16a34a',
-    color: '#ffffff',
+    backgroundColor: '#2e7d32',
+    color: '#fff',
     border: 'none',
-    padding: '8px 12px',
-    borderRadius: '6px',
-    fontWeight: 'bold' as const,
+    padding: '8px',
+    borderRadius: '4px',
     cursor: 'pointer',
-    fontSize: '13px',
+  },
+  btnAdicion: {
+    backgroundColor: '#1976d2',
+    color: '#fff',
+    border: 'none',
+    padding: '8px',
+    borderRadius: '4px',
+    cursor: 'pointer',
+  },
+  overlayModal: {
+    position: 'fixed' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1000,
+  },
+  modal: {
+    backgroundColor: '#fff',
+    padding: '20px',
+    borderRadius: '8px',
+    width: '90%',
+    maxWidth: '450px',
+  },
+  btnCancelar: {
+    backgroundColor: '#757575',
+    color: '#fff',
+    border: 'none',
+    padding: '8px 16px',
+    borderRadius: '4px',
+    cursor: 'pointer',
+  },
+  btnConfirmar: {
+    backgroundColor: '#e65100',
+    color: '#fff',
+    border: 'none',
+    padding: '8px 16px',
+    borderRadius: '4px',
+    cursor: 'pointer',
+    fontWeight: 'bold' as const,
   },
 };

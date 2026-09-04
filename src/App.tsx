@@ -1,6 +1,6 @@
 import { useState, useEffect, type SyntheticEvent } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
-import type { DatosCliente, ItemCarrito, Producto, ClientePizzeria, ProductoMenu } from './types/pizzeria';
+import type { DatosCliente, ItemCarrito, ClientePizzeria, ProductoMenu } from './types/pizzeria';
 import { FormularioCliente } from './components/FormularioCliente';
 import { MenuProductos } from './components/MenuProductos';
 import { GestorMesas } from './components/GestorMesa';
@@ -23,6 +23,8 @@ const MENU_INICIAL: ProductoMenu[] = [
   { id: 2, nombre: 'Jamon Y Queso', precio: 17000, categoria: 'Pizzas Tradicionales', disponible: true },
   { id: 3, nombre: 'Kola Román 1.5L', precio: 6000, categoria: 'Bebidas', disponible: true },
   { id: 4, nombre: 'Quatro 1.5L', precio: 6000, categoria: 'Bebidas', disponible: true },
+  { id: 5, nombre: 'Maíz Tierno', precio: 3000, categoria: 'Adiciones', disponible: true },
+  { id: 6, nombre: 'Tocineta Extra', precio: 4500, categoria: 'Adiciones', disponible: true },
 ];
 
 export function App() {
@@ -117,20 +119,40 @@ export function App() {
     );
   };
 
-  // Lógica del Carrito
-  const handleAgregarAlCarrito = (producto: Producto) => {
-    setCarrito((prev) => {
-      const existe = prev.find((item) => item.producto.id === producto.id);
-      if (existe) {
-        return prev.map((item) =>
-          item.producto.id === producto.id ? { ...item, cantidad: item.cantidad + 1 } : item
-        );
+  // Lógica del Carrito (CORREGIDA)
+  const handleAgregarAlCarrito = (nuevoItem: ItemCarrito) => {
+    setCarrito((pre) => {
+      // Verificamos si existe un ítem EXACTAMENTE IGUAL (misma pizza y mismas adiciones)
+      const existeIndice = pre.findIndex((item) => {
+        const mismaPizza = item.producto.id === nuevoItem.producto.id;
+        const mismasAdiciones =
+          (item.adiciones?.length || 0) === (nuevoItem.adiciones?.length || 0) &&
+          (item.adiciones || []).every((ad) =>
+            (nuevoItem.adiciones || []).some((nad) => nad.id === ad.id)
+          );
+        return mismaPizza && mismasAdiciones;
+      });
+
+      if (existeIndice !== -1) {
+        const copia = [...pre];
+        const existente = copia[existeIndice];
+        const nuevaCantidad = existente.cantidad + nuevoItem.cantidad;
+        const precioUnitario = existente.subtotal / existente.cantidad;
+
+        copia[existeIndice] = {
+          ...existente,
+          cantidad: nuevaCantidad,
+          subtotal: precioUnitario * nuevaCantidad,
+        };
+        return copia;
       }
-      return [...prev, { producto, cantidad: 1 }];
+
+      return [...pre, nuevoItem];
     });
   };
 
-  const totalPagar = carrito.reduce((acc, item) => acc + item.producto.precio * item.cantidad, 0);
+  // Cálculo total teniendo en cuenta el subtotal acumulado de adiciones + pizzas
+  const totalPagar = carrito.reduce((acc, item) => acc + item.subtotal, 0);
 
   // Lógica de Enviar Pedido a la Lista
   const handleFinalizarPedido = async (e: SyntheticEvent) => {
@@ -221,10 +243,17 @@ export function App() {
                 <p>El carrito está vacío.</p>
               ) : (
                 <div>
-                  <ul>
+                  <ul style={{ paddingLeft: '20px' }}>
                     {carrito.map((item) => (
-                      <li key={item.producto.id}>
-                        {item.producto.nombre} x{item.cantidad} - ${(item.producto.precio * item.cantidad).toLocaleString()}
+                      <li key={item.idUnico} style={{ marginBottom: '10px' }}>
+                        <div>
+                          <strong>{item.producto.nombre}</strong> x{item.cantidad} - ${item.subtotal.toLocaleString()}
+                        </div>
+                        {item.adiciones && item.adiciones.length > 0 && (
+                          <div style={{ fontSize: '13px', color: '#e65100', marginLeft: '10px' }}>
+                            └ Adiciones: {item.adiciones.map((a) => a.nombre).join(', ')}
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ul>
