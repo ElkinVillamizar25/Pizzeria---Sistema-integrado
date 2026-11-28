@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import type { Pedido } from './ListaPedidos';
 
 interface ReporteDiarioProps {
@@ -5,164 +6,546 @@ interface ReporteDiarioProps {
   onReiniciarJornada: () => void;
 }
 
-export const ReporteDiario = ({ pedidos, onReiniciarJornada }: ReporteDiarioProps) => {
-  // 1. Filtrar solo pedidos cobrados/entregados (o ajustar según tu operación)
-  const pedidosCompletados = pedidos.filter((p) => p.estado !== 'Cancelado');
+interface ResumenItemVendido {
+  nombre: string;
+  tipo: 'Producto' | 'Adición';
+  cantidad: number;
+  totalRecaudado: number;
+}
 
-  // 2. Cálculos generales de ingresos
-  const totalIngresos = pedidosCompletados.reduce((acc, p) => acc + p.total, 0);
+interface CierreGuardado {
+  id: number;
+  fechaCierre: string;
+  cantidadPedidos: number;
+  totalGeneral: number;
+  totalEfectivo: number;
+  totalTransferencia: number;
+  totalProductosBase: number;
+  totalAdiciones: number;
+  detalleItems: ResumenItemVendido[];
+}
 
-  const totalEfectivo = pedidosCompletados
-    .filter((p) => p.metodoPago === 'Efectivo' || !p.metodoPago) // Por defecto efectivo si no se especificó
-    .reduce((acc, p) => acc + p.total, 0);
+const CLAVE_HISTORIAL_CIERRES = 'TOSCA_PIZZA_HISTORIAL_CIERRES_V1';
 
-  const totalTransferencia = pedidosCompletados
-    .filter((p) => p.metodoPago === 'Transferencia')
-    .reduce((acc, p) => acc + p.total, 0);
+export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProps) {
+  const [cierresGuardados, setCierresGuardados] = useState<CierreGuardado[]>(() => {
+    const guardados = localStorage.getItem(CLAVE_HISTORIAL_CIERRES);
+    if (!guardados) return [];
+    try {
+      return JSON.parse(guardados);
+    } catch {
+      return [];
+    }
+  });
 
-  
+  useEffect(() => {
+    localStorage.setItem(CLAVE_HISTORIAL_CIERRES, JSON.stringify(cierresGuardados));
+  }, [cierresGuardados]);
 
-  const ticketPromedio =
-    pedidosCompletados.length > 0
-      ? Math.round(totalIngresos / pedidosCompletados.length)
-      : 0;
+  // Cálculos de la jornada actual
+  let totalGeneral = 0;
+  let totalEfectivo = 0;
+  let totalTransferencia = 0;
+  let totalProductosBase = 0;
+  let totalAdiciones = 0;
 
-  const handleCierre = () => {
-    const confirmar = window.confirm(
-      '⚠️ ¿Estás seguro de que deseas hacer el cierre de caja? Esto reiniciará la lista de pedidos del día.'
-    );
-    if (confirmar) {
-      onReiniciarJornada();
+  const mapaDiscriminado: Record<string, ResumenItemVendido> = {};
+
+  pedidos.forEach((pedido) => {
+    totalGeneral += pedido.total;
+
+    if (pedido.metodoPago === 'Efectivo') {
+      totalEfectivo += pedido.total;
+    } else {
+      totalTransferencia += pedido.total;
+    }
+
+    pedido.items.forEach((item) => {
+      // 1. Producto principal o adición pedida suelta
+      const esAdicionSuelta = item.producto.categoria.toLowerCase() === 'adiciones';
+      const ingresoProducto = item.producto.precio * item.cantidad;
+
+      if (esAdicionSuelta) {
+        totalAdiciones += ingresoProducto;
+      } else {
+        totalProductosBase += ingresoProducto;
+      }
+
+      const claveProd = `${esAdicionSuelta ? 'AD' : 'PR'}-${item.producto.nombre}`;
+      if (!mapaDiscriminado[claveProd]) {
+        mapaDiscriminado[claveProd] = {
+          nombre: item.producto.nombre,
+          tipo: esAdicionSuelta ? 'Adición' : 'Producto',
+          cantidad: 0,
+          totalRecaudado: 0,
+        };
+      }
+      mapaDiscriminado[claveProd].cantidad += item.cantidad;
+      mapaDiscriminado[claveProd].totalRecaudado += ingresoProducto;
+
+      // 2. Adiciones incluidas dentro de pizzas o combos
+      if (item.adiciones && item.adiciones.length > 0) {
+        item.adiciones.forEach((ad) => {
+          const ingresoAdicion = ad.precio * item.cantidad;
+          totalAdiciones += ingresoAdicion;
+
+          const claveAd = `AD-${ad.nombre}`;
+          if (!mapaDiscriminado[claveAd]) {
+            mapaDiscriminado[claveAd] = {
+              nombre: ad.nombre,
+              tipo: 'Adición',
+              cantidad: 0,
+              totalRecaudado: 0,
+            };
+          }
+          mapaDiscriminado[claveAd].cantidad += item.cantidad;
+          mapaDiscriminado[claveAd].totalRecaudado += ingresoAdicion;
+        });
+      }
+    });
+  });
+
+  const listaDiscriminada = Object.values(mapaDiscriminado).sort((a, b) => {
+    if (a.tipo !== b.tipo) return a.tipo === 'Producto' ? -1 : 1;
+    return b.cantidad - a.cantidad;
+  });
+
+  // Guardar reporte actual en el historial local
+  const handleGuardarReporte = () => {
+    if (pedidos.length === 0) {
+      alert('⚠️ No hay pedidos en la jornada actual para guardar.');
+      return;
+    }
+
+    const ahora = new Date();
+    const fechaFormateada = `${ahora.toLocaleDateString()} - ${ahora.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+
+    const nuevoCierre: CierreGuardado = {
+      id: Date.now(),
+      fechaCierre: fechaFormateada,
+      cantidadPedidos: pedidos.length,
+      totalGeneral,
+      totalEfectivo,
+      totalTransferencia,
+      totalProductosBase,
+      totalAdiciones,
+      detalleItems: listaDiscriminada,
+    };
+
+    setCierresGuardados((prev) => [nuevoCierre, ...prev]);
+    alert('✅ Reporte diario guardado en el historial del sistema.');
+  };
+
+  // Imprimir o Guardar como PDF (sirve tanto para la jornada actual como para un cierre histórico)
+  const generarImpresionOPDF = (datos: {
+    fechaTitulo: string;
+    cantidadPedidos: number;
+    totalGeneral: number;
+    totalEfectivo: number;
+    totalTransferencia: number;
+    totalProductosBase: number;
+    totalAdiciones: number;
+    detalleItems: ResumenItemVendido[];
+  }) => {
+    const ventana = window.open('', '_blank', 'width=800,height=900');
+    if (!ventana) {
+      alert('⚠️ Por favor permite las ventanas emergentes en tu navegador para generar el PDF.');
+      return;
+    }
+
+    const filasTabla = datos.detalleItems
+      .map(
+        (fila) => `
+        <tr>
+          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${fila.nombre}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${fila.tipo}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: center;">${fila.cantidad}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: bold;">$${fila.totalRecaudado.toLocaleString()}</td>
+        </tr>
+      `
+      )
+      .join('');
+
+    ventana.document.write(`
+      <!DOCTYPE html>
+      <html lang="es">
+        <head>
+          <meta charset="UTF-8" />
+          <title>Reporte Diario - Tosca Pizza (${datos.fechaTitulo})</title>
+          <style>
+            body { font-family: Arial, sans-serif; color: #1e293b; padding: 30px; max-width: 750px; margin: 0 auto; }
+            .header { text-align: center; border-bottom: 2px solid #dc2626; padding-bottom: 12px; margin-bottom: 20px; }
+            .header h1 { margin: 0; color: #dc2626; font-size: 24px; }
+            .header p { margin: 4px 0 0 0; color: #64748b; font-size: 14px; }
+            .grid-resumen { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 24px; }
+            .caja-dato { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; background-color: #f8fafc; }
+            .caja-dato span { display: block; font-size: 12px; color: #64748b; }
+            .caja-dato strong { font-size: 18px; color: #0f172a; }
+            table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+            th { background-color: #f1f5f9; padding: 10px 8px; text-align: left; border-bottom: 2px solid #94a3b8; }
+            .footer { margin-top: 30px; text-align: center; font-size: 12px; color: #94a3b8; }
+            @media print {
+              body { padding: 10px; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <h1>🍕 TOSCA PIZZA - REPORTE DIARIO Y ARQUEO DE CAJA</h1>
+            <p>Fecha de emisión: ${datos.fechaTitulo} | Total Pedidos: ${datos.cantidadPedidos}</p>
+          </div>
+
+          <h3>1. Resumen Financiero y Arqueo</h3>
+          <div class="grid-resumen">
+            <div class="caja-dato">
+              <span>TOTAL VENTAS BRUTAS</span>
+              <strong style="color: #16a34a;">$${datos.totalGeneral.toLocaleString()}</strong>
+            </div>
+            <div class="caja-dato">
+              <span>DESGLOSE POR TIPO DE ÍTEM</span>
+              <strong>Base: $${datos.totalProductosBase.toLocaleString()} | Adiciones: $${datos.totalAdiciones.toLocaleString()}</strong>
+            </div>
+            <div class="caja-dato">
+              <span>💵 TOTAL EN EFECTIVO (CAJA)</span>
+              <strong>$${datos.totalEfectivo.toLocaleString()}</strong>
+            </div>
+            <div class="caja-dato">
+              <span>📲 TOTAL TRANSFERENCIAS</span>
+              <strong>$${datos.totalTransferencia.toLocaleString()}</strong>
+            </div>
+          </div>
+
+          <h3>2. Detalle Discriminado de Productos y Adiciones</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Ítem</th>
+                <th>Clasificación</th>
+                <th style="text-align: center;">Cantidad</th>
+                <th style="text-align: right;">Subtotal Recaudado</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filasTabla}
+            </tbody>
+          </table>
+
+          <div class="footer">
+            Documento generado automáticamente por Sistema POS Tosca Pizza
+          </div>
+
+          <script>
+            window.onload = function() {
+              window.print();
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    ventana.document.close();
+  };
+
+  const handleEliminarCierreHistorial = (id: number) => {
+    if (window.confirm('¿Eliminar este cierre guardado del historial?')) {
+      setCierresGuardados((prev) => prev.filter((c) => c.id !== id));
     }
   };
 
   return (
-    <div style={estilos.contenedor}>
-      <header style={estilos.header}>
-        <h2>📊 Reporte Diario y Cierre de Caja</h2>
-        <p style={estilos.subtitulo}>Resumen acumulado de la jornada de hoy</p>
-      </header>
+    <div>
+      {/* ENCABEZADO Y BOTONES DE ACCIÓN */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '10px',
+          marginBottom: '20px',
+        }}
+      >
+        <h2 style={{ margin: 0 }}>📈 Arqueo de Caja y Reporte Diario</h2>
 
-      {/* TARJETAS DE MÉTRICAS CLAVE */}
-      <div style={estilos.gridTarjetas}>
-        <div style={{ ...estilos.tarjeta, borderLeft: '5px solid #16a34a' }}>
-          <span style={estilos.etiqueta}>💰 Total Ingresos</span>
-          <h3 style={{ ...estilos.monto, color: '#16a34a' }}>
-            ${totalIngresos.toLocaleString()}
-          </h3>
-          <span style={estilos.detalle}>{pedidosCompletados.length} pedidos procesados</span>
-        </div>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={handleGuardarReporte}
+            disabled={pedidos.length === 0}
+            style={{
+              ...estilos.btnAccion,
+              backgroundColor: pedidos.length === 0 ? '#9ca3af' : '#16a34a',
+            }}
+          >
+            💾 Guardar Reporte
+          </button>
 
-        <div style={{ ...estilos.tarjeta, borderLeft: '5px solid #0284c7' }}>
-          <span style={estilos.etiqueta}>💵 Total Efectivo en Caja</span>
-          <h3 style={{ ...estilos.monto, color: '#0284c7' }}>
-            ${totalEfectivo.toLocaleString()}
-          </h3>
-          <span style={estilos.detalle}>Efectivo físico esperado</span>
-        </div>
+          <button
+            type="button"
+            onClick={() =>
+              generarImpresionOPDF({
+                fechaTitulo: new Date().toLocaleString(),
+                cantidadPedidos: pedidos.length,
+                totalGeneral,
+                totalEfectivo,
+                totalTransferencia,
+                totalProductosBase,
+                totalAdiciones,
+                detalleItems: listaDiscriminada,
+              })
+            }
+            disabled={pedidos.length === 0}
+            style={{
+              ...estilos.btnAccion,
+              backgroundColor: pedidos.length === 0 ? '#9ca3af' : '#2563eb',
+            }}
+          >
+            🖨️ Imprimir / Guardar PDF
+          </button>
 
-        <div style={{ ...estilos.tarjeta, borderLeft: '5px solid #9333ea' }}>
-          <span style={estilos.etiqueta}>📱 Total Transferencias</span>
-          <h3 style={{ ...estilos.monto, color: '#9333ea' }}>
-            ${totalTransferencia.toLocaleString()}
-          </h3>
-          <span style={estilos.detalle}>Nequi / Bancolombia / PSE</span>
+          {pedidos.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    '¿Deseas cerrar la caja y reiniciar los pedidos del día? (Tip: Guarda o imprime el reporte antes de reiniciar).'
+                  )
+                ) {
+                  onReiniciarJornada();
+                }
+              }}
+              style={{
+                ...estilos.btnAccion,
+                backgroundColor: '#dc2626',
+              }}
+            >
+              🔒 Cerrar Caja
+            </button>
+          )}
         </div>
-             
       </div>
 
-      {/* RESUMEN DE OPERACIÓN */}
-      <div style={estilos.seccionSecundaria}>
-        <div style={estilos.cajaInfo}>
-          <p style={estilos.pInfo}>
-            📈 <strong>Ticket Promedio:</strong> ${ticketPromedio.toLocaleString()} por comanda
-          </p>
-          <p style={estilos.pInfo}>
-            📋 <strong>Total de Comandas Activas/Históricas:</strong> {pedidos.length}
-          </p>
+      {/* TARJETAS DE ARQUEO DE CAJA ACTUAL */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gap: '12px',
+          marginBottom: '24px',
+        }}
+      >
+        <div style={estilos.tarjeta}>
+          <span style={estilos.etiqueta}>Total Ventas ({pedidos.length} pedidos)</span>
+          <strong style={{ ...estilos.valor, color: '#16a34a' }}>
+            ${totalGeneral.toLocaleString()}
+          </strong>
         </div>
+        <div style={estilos.tarjeta}>
+          <span style={estilos.etiqueta}>💵 En Caja (Efectivo)</span>
+          <strong style={estilos.valor}>${totalEfectivo.toLocaleString()}</strong>
+        </div>
+        <div style={estilos.tarjeta}>
+          <span style={estilos.etiqueta}>📲 Transferencias</span>
+          <strong style={estilos.valor}>${totalTransferencia.toLocaleString()}</strong>
+        </div>
+        <div style={estilos.tarjeta}>
+          <span style={estilos.etiqueta}>🍕 Platos / Bebidas Base</span>
+          <strong style={{ ...estilos.valor, color: '#2563eb' }}>
+            ${totalProductosBase.toLocaleString()}
+          </strong>
+        </div>
+        <div style={estilos.tarjeta}>
+          <span style={estilos.etiqueta}>🧀 Total Adiciones</span>
+          <strong style={{ ...estilos.valor, color: '#ea580c' }}>
+            ${totalAdiciones.toLocaleString()}
+          </strong>
+        </div>
+      </div>
 
-        <button onClick={handleCierre} style={estilos.btnCierre}>
-          🔒 Realizar Cierre de Jornada (Reiniciar Caja)
-        </button>
+      {/* TABLA DISCRIMINADA DE PRODUCTOS Y ADICIONES DE LA JORNADA */}
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          padding: '16px',
+          borderRadius: '8px',
+          border: '1px solid #e5e7eb',
+          marginBottom: '28px',
+        }}
+      >
+        <h3 style={{ marginTop: 0 }}>🧾 Detalle Discriminado de Ítems y Adiciones Vendidas</h3>
+
+        {listaDiscriminada.length === 0 ? (
+          <p style={{ color: '#6b7280' }}>Aún no hay ventas registradas en la jornada actual.</p>
+        ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
+            <thead>
+              <tr
+                style={{
+                  backgroundColor: '#f8fafc',
+                  borderBottom: '2px solid #e2e8f0',
+                  textAlign: 'left',
+                }}
+              >
+                <th style={{ padding: '10px' }}>Ítem</th>
+                <th style={{ padding: '10px' }}>Clasificación</th>
+                <th style={{ padding: '10px' }}>Cant. Vendida</th>
+                <th style={{ padding: '10px' }}>Subtotal Recaudado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listaDiscriminada.map((fila) => (
+                <tr key={`${fila.tipo}-${fila.nombre}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px', fontWeight: 'bold' }}>{fila.nombre}</td>
+                  <td style={{ padding: '10px' }}>
+                    <span
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: '12px',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        backgroundColor: fila.tipo === 'Adición' ? '#ffedd5' : '#dbeafe',
+                        color: fila.tipo === 'Adición' ? '#9a3412' : '#1e40af',
+                      }}
+                    >
+                      {fila.tipo}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px' }}>{fila.cantidad}</td>
+                  <td style={{ padding: '10px', fontWeight: 'bold', color: '#16a34a' }}>
+                    ${fila.totalRecaudado.toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* HISTORIAL DE REPORTES GUARDADOS */}
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          padding: '16px',
+          borderRadius: '8px',
+          border: '1px solid #e5e7eb',
+        }}
+      >
+        <h3 style={{ marginTop: 0 }}>🗂️ Historial de Reportes Guardados ({cierresGuardados.length})</h3>
+
+        {cierresGuardados.length === 0 ? (
+          <p style={{ color: '#6b7280', fontSize: '14px' }}>
+            No has guardado ningún reporte todavía. Usa el botón <strong>"💾 Guardar Reporte"</strong> al finalizar tu jornada.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {cierresGuardados.map((cierre) => (
+              <div
+                key={cierre.id}
+                style={{
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '6px',
+                  padding: '12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  backgroundColor: '#f8fafc',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', color: '#0f172a' }}>
+                    📅 {cierre.fechaCierre} ({cierre.cantidadPedidos} pedidos)
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#475569', marginTop: '4px' }}>
+                    Total: <strong>${cierre.totalGeneral.toLocaleString()}</strong> | Efectivo: $
+                    {cierre.totalEfectivo.toLocaleString()} | Transf: $
+                    {cierre.totalTransferencia.toLocaleString()} | Adiciones: $
+                    {cierre.totalAdiciones.toLocaleString()}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      generarImpresionOPDF({
+                        fechaTitulo: cierre.fechaCierre,
+                        cantidadPedidos: cierre.cantidadPedidos,
+                        totalGeneral: cierre.totalGeneral,
+                        totalEfectivo: cierre.totalEfectivo,
+                        totalTransferencia: cierre.totalTransferencia,
+                        totalProductosBase: cierre.totalProductosBase,
+                        totalAdiciones: cierre.totalAdiciones,
+                        detalleItems: cierre.detalleItems,
+                      })
+                    }
+                    style={{
+                      backgroundColor: '#2563eb',
+                      color: '#fff',
+                      border: 'none',
+                      padding: '6px 12px',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                    }}
+                  >
+                    🖨️ Ver / PDF
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleEliminarCierreHistorial(cierre.id)}
+                    style={{
+                      backgroundColor: '#ef4444',
+                      color: '#fff',
+                      border: 'none',
+                      padding: '6px 10px',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                    }}
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
-};
+}
 
 const estilos = {
-  contenedor: {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: '20px',
-  },
-  header: {
-    backgroundColor: '#ffffff',
-    padding: '16px 20px',
-    borderRadius: '8px',
-    border: '1px solid #e2e8f0',
-  },
-  subtitulo: {
-    margin: '4px 0 0 0',
-    color: '#64748b',
-    fontSize: '14px',
-  },
-  gridTarjetas: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-    gap: '12px',
+  btnAccion: {
+    color: '#ffffff',
+    border: 'none',
+    padding: '8px 14px',
+    borderRadius: '6px',
+    cursor: 'pointer',
+    fontWeight: 'bold' as const,
+    fontSize: '13px',
   },
   tarjeta: {
     backgroundColor: '#ffffff',
-    padding: '16px',
+    border: '1px solid #e5e7eb',
     borderRadius: '8px',
-    border: '1px solid #e2e8f0',
+    padding: '14px',
     display: 'flex',
     flexDirection: 'column' as const,
-    gap: '4px',
+    gap: '6px',
   },
   etiqueta: {
     fontSize: '13px',
-    fontWeight: 'bold' as const,
-    color: '#475569',
+    color: '#64748b',
   },
-  monto: {
-    margin: '4px 0',
-    fontSize: '22px',
-    fontWeight: 'bold' as const,
-  },
-  detalle: {
-    fontSize: '12px',
-    color: '#94a3b8',
-  },
-  seccionSecundaria: {
-    backgroundColor: '#ffffff',
-    padding: '20px',
-    borderRadius: '8px',
-    border: '1px solid #e2e8f0',
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: '16px',
-  },
-  cajaInfo: {
-    backgroundColor: '#f8fafc',
-    padding: '12px 16px',
-    borderRadius: '6px',
-    border: '1px solid #f1f5f9',
-  },
-  pInfo: {
-    margin: '6px 0',
-    fontSize: '14px',
-    color: '#334155',
-  },
-  btnCierre: {
-    backgroundColor: '#dc2626',
-    color: '#ffffff',
-    border: 'none',
-    padding: '12px',
-    borderRadius: '6px',
-    fontWeight: 'bold' as const,
-    fontSize: '14px',
-    cursor: 'pointer',
+  valor: {
+    fontSize: '20px',
+    color: '#0f172a',
   },
 };

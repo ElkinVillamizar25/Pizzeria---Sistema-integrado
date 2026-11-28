@@ -1,5 +1,3 @@
-
-// src/components/MenuProductos.tsx
 import { useState } from 'react';
 import type { ProductoMenu, ItemCarrito } from '../types/pizzeria';
 
@@ -8,17 +6,64 @@ interface Props {
   onAgregarAlCarrito: (itemCarrito: ItemCarrito) => void;
 }
 
+// Auxiliar para evaluar si un producto permite adiciones (Pizzas y Combos)
+const permiteAdiciones = (categoria: string) => {
+  const catLower = categoria.toLowerCase();
+  return catLower.includes('pizza') || catLower.includes('combo');
+};
+
 export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
-  // Estado para controlar a qué pizza se le están agregando adiciones
-  const [pizzaSeleccionada, setPizzaSeleccionada] = useState<ProductoMenu | null>(null);
+  // Estado para controlar qué producto se está personalizando con adiciones
+  const [productoSeleccionado, setProductoSeleccionado] = useState<ProductoMenu | null>(null);
   const [adicionesElegidas, setAdicionesElegidas] = useState<ProductoMenu[]>([]);
 
-  // Filtrar adiciones disponibles en el menú
+  // Filtrar las adiciones disponibles en el menú
   const listaAdiciones = productos.filter(
     (p) => p.categoria.toLowerCase() === 'adiciones' && p.disponible
   );
 
-  // Agregar directamente al carrito (sin adiciones)
+  // Obtener productos que no son de la categoría 'Adiciones'
+  const productosSinAdiciones = productos.filter(
+    (p) => p.categoria.toLowerCase() !== 'adiciones'
+  );
+
+  // Agrupar productos por el nombre exacto de su categoría
+  const productosPorCategoria = productosSinAdiciones.reduce<Record<string, ProductoMenu[]>>(
+    (acc, prod) => {
+      const cat = prod.categoria || 'Otras Categorías';
+      if (!acc[cat]) {
+        acc[cat] = [];
+      }
+      acc[cat].push(prod);
+      return acc;
+    },
+    {}
+  );
+
+  // Orden de categorías prioritario para la interfaz
+  const ordenDeseadoCategorias = [
+    'Pizzas De Autor',
+    'Pizzas Tradicionales',
+    'Combos',
+    'Bebidas',
+  ];
+
+  // Ordenar las claves de las categorías según el listado deseado
+  const categoriasOrdenadas = Object.keys(productosPorCategoria).sort((a, b) => {
+    const idxA = ordenDeseadoCategorias.findIndex(
+      (cat) => cat.toLowerCase() === a.toLowerCase()
+    );
+    const idxB = ordenDeseadoCategorias.findIndex(
+      (cat) => cat.toLowerCase() === b.toLowerCase()
+    );
+
+    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+    if (idxA !== -1) return -1;
+    if (idxB !== -1) return 1;
+    return a.localeCompare(b);
+  });
+
+  // Agregar producto directo al carrito (sin adiciones)
   const handleAgregarDirecto = (producto: ProductoMenu) => {
     const nuevoItem: ItemCarrito = {
       idUnico: `${producto.id}-${Date.now()}`,
@@ -30,24 +75,23 @@ export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
     onAgregarAlCarrito(nuevoItem);
   };
 
-  // Confirmar la pizza con sus adiciones seleccionadas
+  // Confirmar producto con las adiciones seleccionadas
   const handleConfirmarConAdiciones = () => {
-    if (!pizzaSeleccionada) return;
+    if (!productoSeleccionado) return;
 
     const totalAdiciones = adicionesElegidas.reduce((sum, ad) => sum + ad.precio, 0);
-    const precioTotalUnitario = pizzaSeleccionada.precio + totalAdiciones;
+    const precioTotalUnitario = productoSeleccionado.precio + totalAdiciones;
 
     const nuevoItem: ItemCarrito = {
-      idUnico: `${pizzaSeleccionada.id}-${Date.now()}`,
-      producto: pizzaSeleccionada,
+      idUnico: `${productoSeleccionado.id}-${Date.now()}`,
+      producto: productoSeleccionado,
       cantidad: 1,
       adiciones: adicionesElegidas,
       subtotal: precioTotalUnitario,
     };
 
     onAgregarAlCarrito(nuevoItem);
-    // Limpiar estado
-    setPizzaSeleccionada(null);
+    setProductoSeleccionado(null);
     setAdicionesElegidas([]);
   };
 
@@ -61,57 +105,80 @@ export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
 
   return (
     <div>
-      <h2>🍕 Menú de Productos</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '15px' }}>
-        {productos
-          .filter((p) => p.categoria.toLowerCase() !== 'adiciones')
-          .map((producto) => (
-            <div
-              key={producto.id}
-              style={{
-                border: '1px solid #ccc',
-                padding: '15px',
-                borderRadius: '8px',
-                backgroundColor: producto.disponible ? '#fff' : '#f5f5f5',
-              }}
-            >
-              <h3>{producto.nombre}</h3>
-              <p><strong>${producto.precio.toLocaleString()}</strong></p>
-              <p style={{ fontSize: '12px', color: '#666' }}>{producto.categoria}</p>
+      <h2 style={{ marginBottom: '20px' }}>🍕 Menú de Productos</h2>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
-                <button
-                  onClick={() => handleAgregarDirecto(producto)}
-                  disabled={!producto.disponible}
-                  style={estilos.btnAgregar}
-                >
-                  🛒 Agregar
-                </button>
+      {/* RENDERIZADO POR CATEGORÍAS AGRUPADAS Y ORDENADAS */}
+      {categoriasOrdenadas.map((categoria) => (
+        <div key={categoria} style={{ marginBottom: '30px' }}>
+          <h3 style={estilos.tituloCategoria}>
+            {categoria}
+          </h3>
 
-                {/* El botón de adición solo se muestra si es una pizza o producto aplicable */}
-                {listaAdiciones.length > 0 && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+              gap: '15px',
+            }}
+          >
+            {productosPorCategoria[categoria].map((producto) => (
+              <div
+                key={producto.id}
+                style={{
+                  border: '1px solid #e5e7eb',
+                  padding: '15px',
+                  borderRadius: '8px',
+                  backgroundColor: producto.disponible ? '#ffffff' : '#f3f4f6',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <h4 style={{ margin: '0 0 8px 0', fontSize: '16px' }}>{producto.nombre}</h4>
+                  <p style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: 'bold', color: '#16a34a' }}>
+                    ${producto.precio.toLocaleString()}
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
                   <button
-                    onClick={() => {
-                      setPizzaSeleccionada(producto);
-                      setAdicionesElegidas([]);
-                    }}
+                    onClick={() => handleAgregarDirecto(producto)}
                     disabled={!producto.disponible}
-                    style={estilos.btnAdicion}
+                    style={estilos.btnAgregar}
                   >
-                    ➕ Personalizar / Adición
+                    🛒 Agregar
                   </button>
-                )}
+
+                  {/* El botón de adición SOLO se muestra para Pizzas o Combos */}
+                  {listaAdiciones.length > 0 && permiteAdiciones(producto.categoria) && (
+                    <button
+                      onClick={() => {
+                        setProductoSeleccionado(producto);
+                        setAdicionesElegidas([]);
+                      }}
+                      disabled={!producto.disponible}
+                      style={estilos.btnAdicion}
+                    >
+                      ➕ Personalizar / Adición
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-      </div>
+            ))}
+          </div>
+        </div>
+      ))}
 
       {/* MODAL DE SELECCIÓN DE ADICIONES */}
-      {pizzaSeleccionada && (
+      {productoSeleccionado && (
         <div style={estilos.overlayModal}>
           <div style={estilos.modal}>
-            <h3>Adiciones para: {pizzaSeleccionada.nombre}</h3>
-            <p>Selecciona las adiciones que deseas incluir:</p>
+            <h3 style={{ marginTop: 0 }}>Adiciones para: {productoSeleccionado.nombre}</h3>
+            <p style={{ fontSize: '14px', color: '#4b5563' }}>
+              Selecciona las adiciones que deseas incluir:
+            </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '15px 0' }}>
               {listaAdiciones.map((adicion) => {
@@ -124,10 +191,10 @@ export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       padding: '8px 12px',
-                      border: seleccionada ? '2px solid #e65100' : '1px solid #ddd',
+                      border: seleccionada ? '2px solid #ea580c' : '1px solid #d1d5db',
                       borderRadius: '6px',
                       cursor: 'pointer',
-                      backgroundColor: seleccionada ? '#fff3e0' : '#fff',
+                      backgroundColor: seleccionada ? '#fff7ed' : '#ffffff',
                     }}
                   >
                     <span>
@@ -139,19 +206,21 @@ export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
                       />
                       {adicion.nombre}
                     </span>
-                    <span>+${adicion.precio.toLocaleString()}</span>
+                    <span style={{ fontWeight: 'bold', color: '#c2410c' }}>
+                      +${adicion.precio.toLocaleString()}
+                    </span>
                   </label>
                 );
               })}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setPizzaSeleccionada(null)} style={estilos.btnCancelar}>
+              <button onClick={() => setProductoSeleccionado(null)} style={estilos.btnCancelar}>
                 Cancelar
               </button>
               <button onClick={handleConfirmarConAdiciones} style={estilos.btnConfirmar}>
                 Añadir al Carrito (${(
-                  pizzaSeleccionada.precio +
+                  productoSeleccionado.precio +
                   adicionesElegidas.reduce((sum, a) => sum + a.precio, 0)
                 ).toLocaleString()})
               </button>
@@ -164,20 +233,28 @@ export function MenuProductos({ productos, onAgregarAlCarrito }: Props) {
 }
 
 const estilos = {
+  tituloCategoria: {
+    borderBottom: '2px solid #e65100',
+    paddingBottom: '6px',
+    marginBottom: '15px',
+    color: '#1f2937',
+    fontSize: '18px',
+  },
   btnAgregar: {
-    backgroundColor: '#2e7d32',
-    color: '#fff',
+    backgroundColor: '#16a34a',
+    color: '#ffffff',
     border: 'none',
     padding: '8px',
-    borderRadius: '4px',
+    borderRadius: '6px',
     cursor: 'pointer',
+    fontWeight: 'bold' as const,
   },
   btnAdicion: {
-    backgroundColor: '#1976d2',
-    color: '#fff',
+    backgroundColor: '#2563eb',
+    color: '#ffffff',
     border: 'none',
     padding: '8px',
-    borderRadius: '4px',
+    borderRadius: '6px',
     cursor: 'pointer',
   },
   overlayModal: {
@@ -193,26 +270,26 @@ const estilos = {
     zIndex: 1000,
   },
   modal: {
-    backgroundColor: '#fff',
+    backgroundColor: '#ffffff',
     padding: '20px',
     borderRadius: '8px',
     width: '90%',
     maxWidth: '450px',
   },
   btnCancelar: {
-    backgroundColor: '#757575',
-    color: '#fff',
+    backgroundColor: '#6b7280',
+    color: '#ffffff',
     border: 'none',
     padding: '8px 16px',
-    borderRadius: '4px',
+    borderRadius: '6px',
     cursor: 'pointer',
   },
   btnConfirmar: {
-    backgroundColor: '#e65100',
-    color: '#fff',
+    backgroundColor: '#ea580c',
+    color: '#ffffff',
     border: 'none',
     padding: '8px 16px',
-    borderRadius: '4px',
+    borderRadius: '6px',
     cursor: 'pointer',
     fontWeight: 'bold' as const,
   },

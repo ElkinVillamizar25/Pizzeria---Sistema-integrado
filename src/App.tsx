@@ -17,6 +17,7 @@ import { ListaClientesPizzeria } from './components/clientes/ListaClientesPizzer
 
 const CLAVE_LOCALSTORAGE_CLIENTES = 'TOSCA_PIZZA_CLIENTES_V1';
 const CLAVE_LOCALSTORAGE_PRODUCTOS = 'TOSCA_PIZZA_PRODUCTOS_V1';
+const CLAVE_LOCALSTORAGE_PEDIDOS = 'TOSCA_PIZZA_PEDIDOS_DIA_V1';
 
 const MENU_INICIAL: ProductoMenu[] = [
   { id: 1, nombre: 'Pizza La Traviesa', precio: 38000, categoria: 'Pizzas De Autor', disponible: true },
@@ -27,12 +28,34 @@ const MENU_INICIAL: ProductoMenu[] = [
   { id: 6, nombre: 'Tocineta Extra', precio: 4500, categoria: 'Adiciones', disponible: true },
 ];
 
+// Función auxiliar blindada para calcular el subtotal real de cada línea del carrito
+const calcularSubtotalItem = (item: ItemCarrito): number => {
+  const precioBase = Number(item.producto?.precio || 0);
+  const precioAdiciones = (item.adiciones || []).reduce(
+    (sum, ad) => sum + Number(ad.precio || 0),
+    0
+  );
+  const cantidad = Number(item.cantidad || 1);
+  return (precioBase + precioAdiciones) * cantidad;
+};
+
 export function App() {
   // Estados de la Aplicación
   const [cliente, setCliente] = useState<DatosCliente | null>(null);
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
   const [enviando, setEnviando] = useState<boolean>(false);
-  const [historialPedidos, setHistorialPedidos] = useState<Pedido[]>([]);
+  const [itemEnEdicion, setItemEnEdicion] = useState<ItemCarrito | null>(null);
+
+  // Estado persistente de Pedidos del Día
+  const [historialPedidos, setHistorialPedidos] = useState<Pedido[]>(() => {
+    const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PEDIDOS);
+    if (!guardados) return [];
+    try {
+      return JSON.parse(guardados);
+    } catch {
+      return [];
+    }
+  });
 
   // Estado global para el Directorio de Clientes Frecuentes
   const [clientes, setClientes] = useState<ClientePizzeria[]>(() => {
@@ -60,10 +83,13 @@ export function App() {
     localStorage.setItem(CLAVE_LOCALSTORAGE_PRODUCTOS, JSON.stringify(productos));
   }, [productos]);
 
-  // Guardar clientes en localStorage cuando cambie el arreglo
   useEffect(() => {
     localStorage.setItem(CLAVE_LOCALSTORAGE_CLIENTES, JSON.stringify(clientes));
   }, [clientes]);
+
+  useEffect(() => {
+    localStorage.setItem(CLAVE_LOCALSTORAGE_PEDIDOS, JSON.stringify(historialPedidos));
+  }, [historialPedidos]);
 
   const location = useLocation();
 
@@ -119,16 +145,22 @@ export function App() {
     );
   };
 
-  // Lógica del Carrito (CORREGIDA)
+  // Lógica del Carrito con cálculo exacto
   const handleAgregarAlCarrito = (nuevoItem: ItemCarrito) => {
+    const cantidadNormalizada = Number(nuevoItem.cantidad || 1);
+    const itemNormalizado: ItemCarrito = {
+      ...nuevoItem,
+      cantidad: cantidadNormalizada,
+      subtotal: calcularSubtotalItem({ ...nuevoItem, cantidad: cantidadNormalizada }),
+    };
+
     setCarrito((pre) => {
-      // Verificamos si existe un ítem EXACTAMENTE IGUAL (misma pizza y mismas adiciones)
       const existeIndice = pre.findIndex((item) => {
-        const mismaPizza = item.producto.id === nuevoItem.producto.id;
+        const mismaPizza = item.producto.id === itemNormalizado.producto.id;
         const mismasAdiciones =
-          (item.adiciones?.length || 0) === (nuevoItem.adiciones?.length || 0) &&
+          (item.adiciones?.length || 0) === (itemNormalizado.adiciones?.length || 0) &&
           (item.adiciones || []).every((ad) =>
-            (nuevoItem.adiciones || []).some((nad) => nad.id === ad.id)
+            (itemNormalizado.adiciones || []).some((nad) => nad.id === ad.id)
           );
         return mismaPizza && mismasAdiciones;
       });
@@ -136,37 +168,87 @@ export function App() {
       if (existeIndice !== -1) {
         const copia = [...pre];
         const existente = copia[existeIndice];
-        const nuevaCantidad = existente.cantidad + nuevoItem.cantidad;
-        const precioUnitario = existente.subtotal / existente.cantidad;
-
-        copia[existeIndice] = {
+        const nuevaCantidad = existente.cantidad + itemNormalizado.cantidad;
+        const actualizado: ItemCarrito = {
           ...existente,
           cantidad: nuevaCantidad,
-          subtotal: precioUnitario * nuevaCantidad,
         };
+        actualizado.subtotal = calcularSubtotalItem(actualizado);
+        copia[existeIndice] = actualizado;
         return copia;
       }
 
-      return [...pre, nuevoItem];
+      return [...pre, itemNormalizado];
     });
   };
 
-  // Cálculo total teniendo en cuenta el subtotal acumulado de adiciones + pizzas
-  const totalPagar = carrito.reduce((acc, item) => acc + item.subtotal, 0);
+  // Manejadores de Edición / Eliminación en Carrito
+  const handleEliminarItemCarrito = (idUnico: string) => {
+    setCarrito((prev) => prev.filter((item) => item.idUnico !== idUnico));
+  };
 
-  // Lógica de Enviar Pedido a la Lista
+  const handleCambiarCantidadItem = (idUnico: string, cambio: number) => {
+    setCarrito((prev) =>
+      prev
+        .map((item) => {
+          if (item.idUnico === idUnico) {
+            const nuevaCantidad = item.cantidad + cambio;
+            if (nuevaCantidad <= 0) return null;
+
+            const actualizado: ItemCarrito = {
+              ...item,
+              cantidad: nuevaCantidad,
+            };
+            actualizado.subtotal = calcularSubtotalItem(actualizado);
+            return actualizado;
+          }
+          return item;
+        })
+        .filter((item): item is ItemCarrito => item !== null)
+    );
+  };
+
+  const handleGuardarEdicionItem = (adicionesActualizadas: ProductoMenu[]) => {
+    if (!itemEnEdicion) return;
+
+    const itemActualizado: ItemCarrito = {
+      ...itemEnEdicion,
+      adiciones: adicionesActualizadas,
+    };
+    itemActualizado.subtotal = calcularSubtotalItem(itemActualizado);
+
+    setCarrito((prev) =>
+      prev.map((item) => (item.idUnico === itemEnEdicion.idUnico ? itemActualizado : item))
+    );
+    setItemEnEdicion(null);
+  };
+
+  // Suma total recalculada dinámicamente sobre todos los ítems del carrito
+  const totalPagar = carrito.reduce((acc, item) => acc + calcularSubtotalItem(item), 0);
+
+  // Lógica de Enviar Pedido a Cocina
   const handleFinalizarPedido = async (e: SyntheticEvent) => {
     e.preventDefault();
     if (!cliente || carrito.length === 0) return;
 
     setEnviando(true);
     try {
+      const itemsConSubtotalesExactos = carrito.map((item) => ({
+        ...item,
+        subtotal: calcularSubtotalItem(item),
+      }));
+
+      const totalExactoPedido = itemsConSubtotalesExactos.reduce(
+        (acc, item) => acc + item.subtotal,
+        0
+      );
+
       const nuevoPedido: Pedido = {
         id: Date.now(),
         fecha: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         cliente: cliente,
-        items: carrito,
-        total: totalPagar,
+        items: itemsConSubtotalesExactos,
+        total: totalExactoPedido,
         metodoPago: cliente.metodoPago,
         estado: 'Pendiente',
         fechaCreacion: Date.now(),
@@ -174,7 +256,7 @@ export function App() {
 
       setHistorialPedidos((prev) => [nuevoPedido, ...prev]);
       setCarrito([]);
-      alert('¡Pedido enviado a la cocina con éxito!');
+      alert(`¡Pedido enviado a cocina con éxito!\nTotal a cobrar: $${totalExactoPedido.toLocaleString()}`);
     } catch (err) {
       alert('Error registrando el pedido');
     } finally {
@@ -182,17 +264,20 @@ export function App() {
     }
   };
 
-  // Lógica para Cambiar Estado del Pedido
   const handleCambiarEstado = (idPedido: number, nuevoEstado: Pedido['estado']) => {
     setHistorialPedidos((prev) =>
       prev.map((ped) => (ped.id === idPedido ? { ...ped, estado: nuevoEstado } : ped))
     );
   };
 
-  // Lógica para Cierre de Caja
   const handleReiniciarJornada = () => {
     setHistorialPedidos([]);
+    localStorage.removeItem(CLAVE_LOCALSTORAGE_PEDIDOS);
   };
+
+  const listaAdicionesMenu = productos.filter(
+    (p) => p.categoria.toLowerCase() === 'adiciones' && p.disponible
+  );
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', padding: '20px', fontFamily: 'sans-serif' }}>
@@ -224,8 +309,13 @@ export function App() {
                 <FormularioCliente onGuardarCliente={(datos) => setCliente(datos)} />
               ) : (
                 <div style={estilos.bannerCliente}>
-                  <span>👤 <strong>{cliente.nombre}</strong> ({cliente.direccion}) - 💳 Pago: {cliente.metodoPago || 'Efectivo'}</span>
-                  <button onClick={() => setCliente(null)} style={estilos.btnEditar}>Editar Datos</button>
+                  <span>
+                    👤 <strong>{cliente.nombre}</strong> ({cliente.direccion}) - 💳 Pago:{' '}
+                    {cliente.metodoPago || 'Efectivo'}
+                  </span>
+                  <button onClick={() => setCliente(null)} style={estilos.btnEditarCliente}>
+                    Editar Datos
+                  </button>
                 </div>
               )}
 
@@ -238,26 +328,93 @@ export function App() {
 
               <hr style={{ margin: '20px 0' }} />
 
-              <h2>🛒 Carrito de Compras</h2>
+              <h2>🛒 Carrito de Compras ({carrito.reduce((acc, i) => acc + i.cantidad, 0)} ítems)</h2>
               {carrito.length === 0 ? (
-                <p>El carrito está vacío.</p>
+                <p style={{ color: '#6b7280' }}>El carrito está vacío.</p>
               ) : (
                 <div>
-                  <ul style={{ paddingLeft: '20px' }}>
-                    {carrito.map((item) => (
-                      <li key={item.idUnico} style={{ marginBottom: '10px' }}>
-                        <div>
-                          <strong>{item.producto.nombre}</strong> x{item.cantidad} - ${item.subtotal.toLocaleString()}
-                        </div>
-                        {item.adiciones && item.adiciones.length > 0 && (
-                          <div style={{ fontSize: '13px', color: '#e65100', marginLeft: '10px' }}>
-                            └ Adiciones: {item.adiciones.map((a) => a.nombre).join(', ')}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
+                    {carrito.map((item) => {
+                      const esEditable =
+                        item.producto.categoria.toLowerCase().includes('pizza') ||
+                        item.producto.categoria.toLowerCase().includes('combo');
+                      const subtotalCalculado = calcularSubtotalItem(item);
+
+                      return (
+                        <div
+                          key={item.idUnico}
+                          style={{
+                            border: '1px solid #e5e7eb',
+                            borderRadius: '8px',
+                            padding: '12px 16px',
+                            backgroundColor: '#ffffff',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 'bold', fontSize: '16px', color: '#1f2937' }}>
+                              {item.producto.nombre}{' '}
+                              <span style={{ fontSize: '13px', fontWeight: 'normal', color: '#64748b' }}>
+                                (${Number(item.producto.precio).toLocaleString()} c/u)
+                              </span>
+                            </div>
+                            {item.adiciones && item.adiciones.length > 0 && (
+                              <div style={{ fontSize: '13px', color: '#ea580c', marginTop: '2px' }}>
+                                └ Adiciones:{' '}
+                                {item.adiciones
+                                  .map((a) => `${a.nombre} (+$${Number(a.precio).toLocaleString()})`)
+                                  .join(', ')}
+                              </div>
+                            )}
+                            <div style={{ fontSize: '14px', color: '#16a34a', fontWeight: 'bold', marginTop: '4px' }}>
+                              Subtotal ({item.cantidad}x): ${subtotalCalculado.toLocaleString()}
+                            </div>
                           </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <h3>Total: ${totalPagar.toLocaleString()}</h3>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #d1d5db', borderRadius: '4px' }}>
+                              <button
+                                onClick={() => handleCambiarCantidadItem(item.idUnico, -1)}
+                                style={estilos.btnContador}
+                              >
+                                -
+                              </button>
+                              <span style={{ padding: '0 10px', fontWeight: 'bold' }}>{item.cantidad}</span>
+                              <button
+                                onClick={() => handleCambiarCantidadItem(item.idUnico, 1)}
+                                style={estilos.btnContador}
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            {esEditable && (
+                              <button
+                                onClick={() => setItemEnEdicion(item)}
+                                style={estilos.btnEditarItem}
+                              >
+                                ✏️ Editar
+                              </button>
+                            )}
+
+                            <button
+                              onClick={() => handleEliminarItemCarrito(item.idUnico)}
+                              style={estilos.btnEliminarItem}
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <h3 style={{ textAlign: 'right', color: '#1f2937', fontSize: '22px' }}>
+                    Total a Cobrar: ${totalPagar.toLocaleString()}
+                  </h3>
 
                   <button
                     onClick={handleFinalizarPedido}
@@ -267,7 +424,9 @@ export function App() {
                       backgroundColor: !cliente || enviando ? '#ccc' : '#e65100',
                     }}
                   >
-                    {enviando ? 'Enviando Pedido...' : 'Confirmar y Enviar Pedido'}
+                    {enviando
+                      ? 'Enviando Pedido...'
+                      : `Confirmar y Enviar Pedido ($${totalPagar.toLocaleString()})`}
                   </button>
                 </div>
               )}
@@ -333,6 +492,90 @@ export function App() {
         <Route path="/calculador" element={<CreadorReceta />} />
         <Route path="/analizador" element={<AnalizadorRentabilidad />} />
       </Routes>
+
+      {/* MODAL DE EDICIÓN DE ADICIONES DE ÍTEM DE CARRITO */}
+      {itemEnEdicion && (
+        <ModalEditarItem
+          item={itemEnEdicion}
+          listaAdiciones={listaAdicionesMenu}
+          onGuardar={handleGuardarEdicionItem}
+          onCerrar={() => setItemEnEdicion(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// COMPONENTE MODAL INTERNO DE EDICIÓN DE ADICIONES
+function ModalEditarItem({
+  item,
+  listaAdiciones,
+  onGuardar,
+  onCerrar,
+}: {
+  item: ItemCarrito;
+  listaAdiciones: ProductoMenu[];
+  onGuardar: (adicionesActualizadas: ProductoMenu[]) => void;
+  onCerrar: () => void;
+}) {
+  const [adiciones, setAdiciones] = useState<ProductoMenu[]>(item.adiciones || []);
+
+  const toggleAdicion = (adicion: ProductoMenu) => {
+    if (adiciones.some((a) => a.id === adicion.id)) {
+      setAdiciones((prev) => prev.filter((a) => a.id !== adicion.id));
+    } else {
+      setAdiciones((prev) => [...prev, adicion]);
+    }
+  };
+
+  return (
+    <div style={estilosModal.overlay}>
+      <div style={estilosModal.contenido}>
+        <h3 style={{ marginTop: 0 }}>Editar adiciones: {item.producto.nombre}</h3>
+        <p style={{ fontSize: '14px', color: '#4b5563' }}>Modifica las adiciones elegidas:</p>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '15px 0' }}>
+          {listaAdiciones.map((ad) => {
+            const seleccionada = adiciones.some((a) => a.id === ad.id);
+            return (
+              <label
+                key={ad.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  padding: '8px 12px',
+                  border: seleccionada ? '2px solid #ea580c' : '1px solid #d1d5db',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  backgroundColor: seleccionada ? '#fff7ed' : '#ffffff',
+                }}
+              >
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={seleccionada}
+                    onChange={() => toggleAdicion(ad)}
+                    style={{ marginRight: '8px' }}
+                  />
+                  {ad.nombre}
+                </span>
+                <span style={{ fontWeight: 'bold', color: '#c2410c' }}>
+                  +${ad.precio.toLocaleString()}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+          <button onClick={onCerrar} style={estilosModal.btnCancelar}>
+            Cancelar
+          </button>
+          <button onClick={() => onGuardar(adiciones)} style={estilosModal.btnGuardar}>
+            Guardar Cambios
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -355,7 +598,7 @@ const estilos = {
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  btnEditar: {
+  btnEditarCliente: {
     backgroundColor: 'transparent',
     border: '1px solid #2e7d32',
     borderRadius: '4px',
@@ -369,6 +612,70 @@ const estilos = {
     borderRadius: '6px',
     cursor: 'pointer',
     width: '100%',
+    fontWeight: 'bold' as const,
+  },
+  btnContador: {
+    backgroundColor: '#f3f4f6',
+    border: 'none',
+    padding: '4px 10px',
+    cursor: 'pointer',
+    fontSize: '16px',
+    fontWeight: 'bold' as const,
+  },
+  btnEditarItem: {
+    backgroundColor: '#3b82f6',
+    color: '#ffffff',
+    border: 'none',
+    padding: '6px 12px',
+    borderRadius: '4px',
+    cursor: 'pointer',
+    fontSize: '13px',
+  },
+  btnEliminarItem: {
+    backgroundColor: '#ef4444',
+    color: '#ffffff',
+    border: 'none',
+    padding: '6px 10px',
+    borderRadius: '4px',
+    cursor: 'pointer',
+  },
+};
+
+const estilosModal = {
+  overlay: {
+    position: 'fixed' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1000,
+  },
+  contenido: {
+    backgroundColor: '#ffffff',
+    padding: '20px',
+    borderRadius: '8px',
+    width: '90%',
+    maxWidth: '400px',
+  },
+  btnCancelar: {
+    backgroundColor: '#6b7280',
+    color: '#ffffff',
+    border: 'none',
+    padding: '8px 14px',
+    borderRadius: '4px',
+    cursor: 'pointer',
+  },
+  btnGuardar: {
+    backgroundColor: '#ea580c',
+    color: '#ffffff',
+    border: 'none',
+    padding: '8px 14px',
+    borderRadius: '4px',
+    cursor: 'pointer',
     fontWeight: 'bold' as const,
   },
 };

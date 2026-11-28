@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from 'react';
-import type { ProductoMenu } from '../types/pizzeria';
+import type { ProductoMenu, CategoriaProducto } from '../types/pizzeria';
 
 interface GestorMenuProps {
   productos: ProductoMenu[];
@@ -8,17 +8,36 @@ interface GestorMenuProps {
   onEliminarProducto: (id: number) => void;
 }
 
+const CATEGORIAS_VALIDAS: CategoriaProducto[] = [
+  'Pizzas De Autor',
+  'Pizzas Tradicionales',
+  'Combos',
+  'Bebidas',
+  'Adiciones',
+];
+
+// Normaliza nombres antiguos (ej. "Adicionales" o minúsculas) a 'Adiciones'
+const normalizarCategoria = (cat: string): CategoriaProducto => {
+  const limpia = cat.trim();
+  if (limpia.toLowerCase() === 'adicionales' || limpia.toLowerCase() === 'adiciones') {
+    return 'Adiciones';
+  }
+  const encontrada = CATEGORIAS_VALIDAS.find(
+    (c) => c.toLowerCase() === limpia.toLowerCase()
+  );
+  return encontrada || 'Pizzas De Autor';
+};
+
 export const GestorMenu = ({
   productos,
   onAgregarProducto,
   onEditarProducto,
   onEliminarProducto,
 }: GestorMenuProps) => {
-  // Estado para el formulario (Crear / Editar)
   const [idEditando, setIdEditando] = useState<number | null>(null);
   const [nombre, setNombre] = useState('');
   const [precio, setPrecio] = useState('');
-  const [categoria, setCategoria] = useState<'Pizzas De Autor' | 'Pizzas Tradicionales' | 'Combos' | 'Bebidas' | 'Adiciones'>('Pizzas De Autor');
+  const [categoria, setCategoria] = useState<CategoriaProducto>('Pizzas De Autor');
   const [descripcion, setDescripcion] = useState('');
 
   const handleSubmit = (e: SyntheticEvent) => {
@@ -30,7 +49,6 @@ export const GestorMenu = ({
     }
 
     if (idEditando !== null) {
-      // Modo Edición
       const productoExistente = productos.find((p) => p.id === idEditando);
       if (productoExistente) {
         onEditarProducto({
@@ -43,7 +61,6 @@ export const GestorMenu = ({
       }
       setIdEditando(null);
     } else {
-      // Modo Creación
       const nuevoProducto: ProductoMenu = {
         id: Date.now(),
         nombre: nombre.trim(),
@@ -55,7 +72,6 @@ export const GestorMenu = ({
       onAgregarProducto(nuevoProducto);
     }
 
-    // Limpiar formulario
     limpiarFormulario();
   };
 
@@ -63,7 +79,7 @@ export const GestorMenu = ({
     setIdEditando(prod.id);
     setNombre(prod.nombre);
     setPrecio(prod.precio.toString());
-    setCategoria(prod.categoria);
+    setCategoria(normalizarCategoria(prod.categoria));
     setDescripcion(prod.descripcion || '');
   };
 
@@ -95,7 +111,7 @@ export const GestorMenu = ({
               type="text"
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
-              placeholder="Ej: Pizza Traviesa"
+              placeholder="Ej: Extra Queso Mozzarella"
               style={estilos.input}
             />
           </div>
@@ -106,7 +122,7 @@ export const GestorMenu = ({
               type="number"
               value={precio}
               onChange={(e) => setPrecio(e.target.value)}
-              placeholder="Ej: 28000"
+              placeholder="Ej: 5000"
               style={estilos.input}
             />
           </div>
@@ -117,7 +133,7 @@ export const GestorMenu = ({
             <label style={estilos.label}>Categoría</label>
             <select
               value={categoria}
-              onChange={(e) => setCategoria(e.target.value as any)}
+              onChange={(e) => setCategoria(e.target.value as CategoriaProducto)}
               style={estilos.input}
             >
               <option value="Pizzas De Autor">🍕 Pizzas De Autor</option>
@@ -134,7 +150,7 @@ export const GestorMenu = ({
               type="text"
               value={descripcion}
               onChange={(e) => setDescripcion(e.target.value)}
-              placeholder="Ej: Queso doble crema, tocineta, ciruela..."
+              placeholder="Ej: Porción extra de queso doble crema..."
               style={estilos.input}
             />
           </div>
@@ -179,10 +195,11 @@ export const GestorMenu = ({
                         <div style={{ fontSize: '12px', color: '#64748b' }}>{prod.descripcion}</div>
                       )}
                     </td>
-                    <td style={estilos.td}>{prod.categoria}</td>
+                    <td style={estilos.td}>{normalizarCategoria(prod.categoria)}</td>
                     <td style={estilos.td}>${prod.precio.toLocaleString()}</td>
                     <td style={estilos.td}>
                       <button
+                        type="button"
                         onClick={() => alternarDisponibilidad(prod)}
                         style={{
                           ...estilos.badgeEstado,
@@ -194,10 +211,10 @@ export const GestorMenu = ({
                       </button>
                     </td>
                     <td style={estilos.td}>
-                      <button onClick={() => iniciarEdicion(prod)} style={estilos.btnEditar}>
+                      <button type="button" onClick={() => iniciarEdicion(prod)} style={estilos.btnEditar}>
                         ✏️
                       </button>
-                      <button onClick={() => onEliminarProducto(prod.id)} style={estilos.btnEliminar}>
+                      <button type="button" onClick={() => onEliminarProducto(prod.id)} style={estilos.btnEliminar}>
                         🗑️
                       </button>
                     </td>

@@ -1,5 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
-import type { DatosCliente, ItemCarrito, MetodoPago } from '../types/pizzeria';
+import type { ItemCarrito, DatosCliente } from '../types/pizzeria';
 
 export interface Pedido {
   id: number;
@@ -8,251 +7,149 @@ export interface Pedido {
   items: ItemCarrito[];
   total: number;
   metodoPago: 'Efectivo' | 'Transferencia';
-  estado: 'Pendiente' | 'En preparación' | 'Entregado' | 'Cancelado';
-  fechaCreacion: number; // Date.now() en milisegundos
-  fechaEntrega?: number; // Guardará el Date.now() cuando cambie a entregado
-  MetodoPago?: MetodoPago;
+  estado: 'Pendiente' | 'En Preparación' | 'Listo' | 'Entregado';
+  fechaCreacion: number;
 }
 
 interface ListaPedidosProps {
   pedidos: Pedido[];
-  onCambiarEstadoPedido?: (idPedido: number, nuevoEstado: Pedido['estado']) => void;
+  onCambiarEstadoPedido: (idPedido: number, nuevoEstado: Pedido['estado']) => void;
 }
 
-// Subcomponente independiente para renderizar y actualizar el cronómetro cada segundo
-const TemporizadorPedido = ({
-  fechaCreacion,
-  fechaEntrega,
-  estado,
-}: {
-  fechaCreacion: number;
-  fechaEntrega?: number;
-  estado: Pedido['estado'];
-}) => {
-  // Manejo de contingencia si el pedido no tenía fechaCreacion (pedidos guardados antes del cambio)
-  const inicio = fechaCreacion || Date.now();
+export function ListaPedidos({ pedidos, onCambiarEstadoPedido }: ListaPedidosProps) {
+  const imprimirComanda = (pedido: Pedido) => {
+    const ventana = window.open('', '_blank', 'width=320,height=600');
+    if (!ventana) return;
 
-  const [milisegundos, setMilisegundos] = useState<number>(() => {
-    return (fechaEntrega || Date.now()) - inicio;
-  });
+    const filasItems = pedido.items
+      .map((item) => {
+        const htmlAdiciones =
+          item.adiciones && item.adiciones.length > 0
+            ? item.adiciones
+                .map((ad) => `<div style="padding-left: 12px; font-weight: bold;">+ ADICIÓN: ${ad.nombre.toUpperCase()}</div>`)
+                .join('')
+            : '';
 
-  useEffect(() => {
-    // Si el pedido ya fue entregado, congelamos el tiempo transcurrido final
-    if (estado === 'Entregado') {
-      if (fechaEntrega) {
-        setMilisegundos(fechaEntrega - inicio);
-      }
-      return;
-    }
+        return `
+          <div style="border-bottom: 1px dashed #000; padding: 6px 0;">
+            <div style="font-size: 15px; font-weight: bold;">${item.cantidad}x ${item.producto.nombre}</div>
+            ${htmlAdiciones}
+          </div>
+        `;
+      })
+      .join('');
 
-    // Si está Pendiente o En preparación, actualizamos el tiempo transcurrido cada segundo
-    const intervalo = setInterval(() => {
-      setMilisegundos(Date.now() - inicio);
-    }, 1000);
-
-    return () => clearInterval(intervalo);
-  }, [inicio, fechaEntrega, estado]);
-
-  // Convierte milisegundos a formato MM:SS
-  const formatearTiempo = (ms: number) => {
-    const totalSegundos = Math.floor(Math.max(0, ms) / 1000);
-    const minutos = Math.floor(totalSegundos / 60);
-    const segundos = totalSegundos % 60;
-
-    const minStr = minutos < 10 ? `0${minutos}` : `${minutos}`;
-    const segStr = segundos < 10 ? `0${segundos}` : `${segundos}`;
-
-    return `${minStr}:${segStr}`;
+    ventana.document.write(`
+      <html>
+        <body style="font-family: monospace; width: 280px; margin: 0 auto; padding: 10px;">
+          <h2 style="text-align: center; margin: 0;">TOSCA PIZZA - COCINA</h2>
+          <p style="text-align: center; margin: 4px 0;">Orden #${pedido.id.toString().slice(-4)} | ${pedido.fecha}</p>
+          <hr />
+          <div><strong>Cliente:</strong> ${pedido.cliente.nombre}</div>
+          <div><strong>Entrega:</strong> ${pedido.cliente.direccion}</div>
+          <hr />
+          ${filasItems}
+          <p style="text-align: center; margin-top: 12px;">*** FIN DE COMANDA ***</p>
+        </body>
+      </html>
+    `);
+    ventana.document.close();
+    ventana.print();
   };
-
-  // Alerta de colores según los minutos transcurridos
-  const minutosTranscurridos = Math.floor(milisegundos / 1000 / 60);
-  let colorBadge = '#16a34a'; // Verde (<15 min)
-
-  if (estado !== 'Entregado') {
-    if (minutosTranscurridos >= 25) {
-      colorBadge = '#dc2626'; // Rojo (>=25 min)
-    } else if (minutosTranscurridos >= 15) {
-      colorBadge = '#d97706'; // Naranja (15-24 min)
-    }
-  } else {
-    colorBadge = '#64748b'; // Gris cuando ya fue entregado
-  };
-
-  
 
   return (
-    <span
-      style={{
-        backgroundColor: colorBadge,
-        color: '#fff',
-        padding: '3px 8px',
-        borderRadius: '12px',
-        fontWeight: 'bold',
-        fontSize: '12px',
-        fontFamily: 'monospace',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '4px',
-        marginLeft: '8px',
-      }}
-    >
-      ⏱️ {formatearTiempo(milisegundos)}
-    </span>
-  );
-};
+    <div>
+      <h2>👨‍🍳 Comandas en Cocina ({pedidos.length})</h2>
 
-export const ListaPedidos = ({ pedidos, onCambiarEstadoPedido }: ListaPedidosProps) => {
-  if (pedidos.length === 0) {
-    return (
-      <div style={{ padding: '20px', textAlign: 'center', color: '#666' }}>
-        <p>📦 Aún no hay pedidos registrados.</p>
-      </div>
-    );
-  }
+      {pedidos.length === 0 ? (
+        <p style={{ color: '#6b7280' }}>No hay pedidos registrados en la jornada.</p>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
+          {pedidos.map((pedido) => (
+            <div
+              key={pedido.id}
+              style={{
+                border: '2px solid #e5e7eb',
+                borderRadius: '8px',
+                padding: '16px',
+                backgroundColor: '#ffffff',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e5e7eb', paddingBottom: '8px' }}>
+                  <strong>Orden #{pedido.id.toString().slice(-4)}</strong>
+                  <span style={{ color: '#6b7280', fontSize: '14px' }}>🕒 {pedido.fecha}</span>
+                </div>
 
-  // Manejador para interceptar el cambio de estado y registrar fechaEntrega automáticamente
-  const cambiarEstado = (idPedido: number, nuevoEstado: Pedido['estado']) => {
-    if (!onCambiarEstadoPedido) return;
-    onCambiarEstadoPedido(idPedido, nuevoEstado);
-  };
+                <div style={{ margin: '10px 0', fontSize: '14px' }}>
+                  <div>👤 <strong>{pedido.cliente.nombre}</strong></div>
+                  <div>📍 {pedido.cliente.direccion}</div>
+                  <div>💳 {pedido.metodoPago}</div>
+                </div>
 
-  const totalVentas = pedidos.reduce((ventas, pedido) => ventas + pedido.total, 0);
-   
-  const totalEfectivo = useMemo(() => {
-    return pedidos
-    .filter((pedido) => pedido.metodoPago === 'Efectivo')
-    .reduce((efectivo, pedido) => efectivo + pedido.total, 0)
-   },[pedidos]);
+                {/* DETALLE DE PREPARACIÓN PARA COCINA */}
+                <div style={{ backgroundColor: '#f8fafc', padding: '10px', borderRadius: '6px', marginBottom: '12px' }}>
+                  {pedido.items.map((item) => (
+                    <div key={item.idUnico} style={{ marginBottom: '8px', borderBottom: '1px dashed #cbd5e1', paddingBottom: '6px' }}>
+                      <div style={{ fontWeight: 'bold', fontSize: '15px', color: '#0f172a' }}>
+                        {item.cantidad}x {item.producto.nombre}
+                      </div>
 
-  const totalTransferencias = useMemo(() => {
-    return pedidos
-    .filter((pedido) => pedido.metodoPago === 'Transferencia')
-    .reduce((acc, pedido) => acc + pedido.total, 0)
-   },[pedidos]);
-
-  return (
-    <div style={{ padding: '20px' }}>
-      <h2>📜 Todos los Pedidos ({pedidos.length})</h2>
-
-      <div style={{ display: 'grid', gap: '16px' }}>
-        {pedidos.map((pedido) => (
-          <div key={pedido.id} style={estilos.tarjeta}>
-            {/* Cabecera del Pedido */}
-            <div style={estilos.cabecera}>
-              <div style={{ display: 'flex', alignItems: 'center' }}>
-                <strong>Pedido #{pedido.id}</strong>
-                <span style={{ fontSize: '12px', color: '#666', marginLeft: '10px' }}>
-                  {pedido.fecha}
-                </span>
-
-                {/* Temporizador Integrado */}
-                <TemporizadorPedido
-                  fechaCreacion={pedido.fechaCreacion}
-                  fechaEntrega={pedido.fechaEntrega}
-                  estado={pedido.estado}
-                />
+                      {/* RESALTE DE ADICIONES PARA EL PIZZERO */}
+                      {item.adiciones && item.adiciones.length > 0 && (
+                        <ul style={{ margin: '4px 0 0 0', paddingLeft: '18px', color: '#c2410c', fontWeight: 'bold', fontSize: '14px' }}>
+                          {item.adiciones.map((ad) => (
+                            <li key={ad.id}>+ ADICIÓN: {ad.nombre.toUpperCase()}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <span style={estilos.badge(pedido.estado)}>{pedido.estado}</span>
-            </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 'bold' }}>Estado: {pedido.estado}</span>
+                  <button
+                    type="button"
+                    onClick={() => imprimirComanda(pedido)}
+                    style={{ backgroundColor: '#334155', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '4px', cursor: 'pointer' }}
+                  >
+                    🖨️ Comanda
+                  </button>
+                </div>
 
-            {/* Datos del Cliente */}
-            <div style={estilos.seccionCliente}>
-              <p style={{ margin: '2px 0' }}>👤 <strong>{pedido.cliente.nombre}</strong></p>
-              <p style={{ margin: '2px 0', fontSize: '14px', color: '#555' }}>
-                📍 {pedido.cliente.direccion} | 💳 {pedido.cliente.metodoPago}
-              </p>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  {(['Pendiente', 'En Preparación', 'Listo', 'Entregado'] as Pedido['estado'][]).map((est) => (
+                    <button
+                      key={est}
+                      type="button"
+                      onClick={() => onCambiarEstadoPedido(pedido.id, est)}
+                      style={{
+                        flex: 1,
+                        padding: '6px 4px',
+                        fontSize: '11px',
+                        borderRadius: '4px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontWeight: pedido.estado === est ? 'bold' : 'normal',
+                        backgroundColor: pedido.estado === est ? '#ea580c' : '#e2e8f0',
+                        color: pedido.estado === est ? '#ffffff' : '#334155',
+                      }}
+                    >
+                      {est}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-
-            {/* Detalle de Ítems del Pedido */}
-            <ul style={estilos.listaItems}>
-              {pedido.items.map((item) => (
-                <li key={item.producto.id}>
-                  {item.cantidad}x {item.producto.nombre} - ${ (item.producto.precio * item.cantidad).toLocaleString() }
-                </li>
-              ))}
-            </ul>
-
-            {/* Pie de la Tarjeta: Total y Acciones */}
-            <div style={estilos.pie}>
-              <strong>Total: ${pedido.total.toLocaleString()}</strong>
-
-              {onCambiarEstadoPedido && (
-                <select
-                  value={pedido.estado}
-                  onChange={(e) => cambiarEstado(pedido.id, e.target.value as Pedido['estado'])}
-                  style={estilos.select}
-                >
-                  <option value="Pendiente">Pendiente</option>
-                  <option value="En preparación">En preparación</option>
-                  <option value="Entregado">Entregado</option>
-                  <option value="Cancelado">Cancelado</option>
-                </select>
-              )}
-            </div>
-           
-          </div>
-        ))}
-      </div>
-      <div  style={estilos.pie}>
-        <h2>Arqueo Caja</h2>
-              <strong>Total Jornada: ${totalVentas.toLocaleString()}</strong>
-              <strong>Total Efectivo: ${totalEfectivo.toLocaleString()}</strong>
-              <strong>Total Transferencias: ${totalTransferencias.toLocaleString()}</strong>
-            </div>
+          ))}
+        </div>
+      )}
     </div>
-    
   );
-};
-
-// Estilos inline
-const estilos = {
-  tarjeta: {
-    border: '1px solid #e0e0e0',
-    borderRadius: '8px',
-    padding: '16px',
-    backgroundColor: '#fff',
-    boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
-  },
-  cabecera: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottom: '1px solid #eee',
-    paddingBottom: '8px',
-    marginBottom: '10px',
-  },
-  badge: (estado: string) => ({
-    padding: '4px 8px',
-    borderRadius: '12px',
-    fontSize: '12px',
-    fontWeight: 'bold' as const,
-    backgroundColor: estado === 'Entregado' ? '#d4edda' : estado === 'En preparación' ? '#fff3cd' : '#f8d7da',
-    color: estado === 'Entregado' ? '#155724' : estado === 'En preparación' ? '#856404' : '#721c24',
-  }),
-  seccionCliente: {
-    marginBottom: '10px',
-    backgroundColor: '#f9f9f9',
-    padding: '8px',
-    borderRadius: '4px',
-  },
-  listaItems: {
-    margin: '10px 0',
-    paddingLeft: '20px',
-    fontSize: '14px',
-  },
-  pie: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTop: '1px solid #eee',
-    paddingTop: '10px',
-    marginTop: '10px',
-  },
-  select: {
-    padding: '6px',
-    borderRadius: '4px',
-    border: '1px solid #ccc',
-  },
-};
+}
