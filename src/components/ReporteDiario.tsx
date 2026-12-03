@@ -17,7 +17,8 @@ interface CierreGuardado {
   id: number;
   fechaCierre: string;
   cantidadPedidos: number;
-  totalGeneral: number;
+  totalGeneral: number; // Venta neta pizzería (sin domicilios)
+  totalDomicilios: number; // Rubro aparte para domiciliarios
   totalEfectivo: number;
   totalTransferencia: number;
   totalProductosBase: number;
@@ -42,8 +43,9 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
     localStorage.setItem(CLAVE_HISTORIAL_CIERRES, JSON.stringify(cierresGuardados));
   }, [cierresGuardados]);
 
-  // Cálculos de la jornada actual
-  let totalGeneral = 0;
+  let totalGeneral = 0; // Solo ventas de la pizzería
+  let totalDomicilios = 0; // Solo servicio de domicilios
+  let cantidadDomicilios = 0;
   let totalEfectivo = 0;
   let totalTransferencia = 0;
   let totalProductosBase = 0;
@@ -52,18 +54,31 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
   const mapaDiscriminado: Record<string, ResumenItemVendido> = {};
 
   pedidos.forEach((pedido) => {
-    totalGeneral += pedido.total;
+    // Venta neta de productos de este pedido (sin incluir envío)
+    const ventaNetaPedido = Number(pedido.total || 0);
+    const entrega = pedido.tipoEntrega || pedido.cliente.tipoEntrega || 'Domicilio';
+    const valorEnvio =
+      entrega === 'Domicilio'
+        ? Number(pedido.costoDomicilio ?? pedido.cliente.costoDomicilio ?? 0)
+        : 0;
 
+    totalGeneral += ventaNetaPedido;
+
+    if (valorEnvio > 0) {
+      totalDomicilios += valorEnvio;
+      cantidadDomicilios += 1;
+    }
+
+    // Recaudo de la pizzería por método de pago (sin contar el envío del domiciliario)
     if (pedido.metodoPago === 'Efectivo') {
-      totalEfectivo += pedido.total;
+      totalEfectivo += ventaNetaPedido;
     } else {
-      totalTransferencia += pedido.total;
+      totalTransferencia += ventaNetaPedido;
     }
 
     pedido.items.forEach((item) => {
-      // 1. Producto principal o adición pedida suelta
       const esAdicionSuelta = item.producto.categoria.toLowerCase() === 'adiciones';
-      const ingresoProducto = item.producto.precio * item.cantidad;
+      const ingresoProducto = Number(item.producto.precio) * Number(item.cantidad);
 
       if (esAdicionSuelta) {
         totalAdiciones += ingresoProducto;
@@ -80,13 +95,12 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
           totalRecaudado: 0,
         };
       }
-      mapaDiscriminado[claveProd].cantidad += item.cantidad;
+      mapaDiscriminado[claveProd].cantidad += Number(item.cantidad);
       mapaDiscriminado[claveProd].totalRecaudado += ingresoProducto;
 
-      // 2. Adiciones incluidas dentro de pizzas o combos
       if (item.adiciones && item.adiciones.length > 0) {
         item.adiciones.forEach((ad) => {
-          const ingresoAdicion = ad.precio * item.cantidad;
+          const ingresoAdicion = Number(ad.precio) * Number(item.cantidad);
           totalAdiciones += ingresoAdicion;
 
           const claveAd = `AD-${ad.nombre}`;
@@ -98,7 +112,7 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
               totalRecaudado: 0,
             };
           }
-          mapaDiscriminado[claveAd].cantidad += item.cantidad;
+          mapaDiscriminado[claveAd].cantidad += Number(item.cantidad);
           mapaDiscriminado[claveAd].totalRecaudado += ingresoAdicion;
         });
       }
@@ -110,7 +124,6 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
     return b.cantidad - a.cantidad;
   });
 
-  // Guardar reporte actual en el historial local
   const handleGuardarReporte = () => {
     if (pedidos.length === 0) {
       alert('⚠️ No hay pedidos en la jornada actual para guardar.');
@@ -128,6 +141,7 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
       fechaCierre: fechaFormateada,
       cantidadPedidos: pedidos.length,
       totalGeneral,
+      totalDomicilios,
       totalEfectivo,
       totalTransferencia,
       totalProductosBase,
@@ -139,11 +153,11 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
     alert('✅ Reporte diario guardado en el historial del sistema.');
   };
 
-  // Imprimir o Guardar como PDF (sirve tanto para la jornada actual como para un cierre histórico)
   const generarImpresionOPDF = (datos: {
     fechaTitulo: string;
     cantidadPedidos: number;
     totalGeneral: number;
+    totalDomicilios: number;
     totalEfectivo: number;
     totalTransferencia: number;
     totalProductosBase: number;
@@ -183,13 +197,11 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
             .grid-resumen { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 24px; }
             .caja-dato { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; background-color: #f8fafc; }
             .caja-dato span { display: block; font-size: 12px; color: #64748b; }
-            .caja-dato strong { font-size: 18px; color: #0f172a; }
+            .caja-dato strong { font-size: 17px; color: #0f172a; }
             table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
             th { background-color: #f1f5f9; padding: 10px 8px; text-align: left; border-bottom: 2px solid #94a3b8; }
             .footer { margin-top: 30px; text-align: center; font-size: 12px; color: #94a3b8; }
-            @media print {
-              body { padding: 10px; }
-            }
+            @media print { body { padding: 10px; } }
           </style>
         </head>
         <body>
@@ -198,23 +210,23 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
             <p>Fecha de emisión: ${datos.fechaTitulo} | Total Pedidos: ${datos.cantidadPedidos}</p>
           </div>
 
-          <h3>1. Resumen Financiero y Arqueo</h3>
+          <h3>1. Resumen Financiero (Sin incluir domicilios en ventas)</h3>
           <div class="grid-resumen">
             <div class="caja-dato">
-              <span>TOTAL VENTAS BRUTAS</span>
+              <span>TOTAL VENTAS NETAS PIZZERÍA</span>
               <strong style="color: #16a34a;">$${datos.totalGeneral.toLocaleString()}</strong>
             </div>
+            <div class="caja-dato" style="border-color: #fdba74; background-color: #fff7ed;">
+              <span>🛵 LIQUIDACIÓN DOMICILIARIOS (RUBRO APARTE)</span>
+              <strong style="color: #c2410c;">$${datos.totalDomicilios.toLocaleString()}</strong>
+            </div>
             <div class="caja-dato">
-              <span>DESGLOSE POR TIPO DE ÍTEM</span>
+              <span>DESGLOSE VENTAS POR TIPO</span>
               <strong>Base: $${datos.totalProductosBase.toLocaleString()} | Adiciones: $${datos.totalAdiciones.toLocaleString()}</strong>
             </div>
             <div class="caja-dato">
-              <span>💵 TOTAL EN EFECTIVO (CAJA)</span>
-              <strong>$${datos.totalEfectivo.toLocaleString()}</strong>
-            </div>
-            <div class="caja-dato">
-              <span>📲 TOTAL TRANSFERENCIAS</span>
-              <strong>$${datos.totalTransferencia.toLocaleString()}</strong>
+              <span>RECAUDO NETO POR MÉTODO DE PAGO</span>
+              <strong>Efectivo: $${datos.totalEfectivo.toLocaleString()} | Transf: $${datos.totalTransferencia.toLocaleString()}</strong>
             </div>
           </div>
 
@@ -238,9 +250,7 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
           </div>
 
           <script>
-            window.onload = function() {
-              window.print();
-            };
+            window.onload = function() { window.print(); };
           </script>
         </body>
       </html>
@@ -256,7 +266,6 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
 
   return (
     <div>
-      {/* ENCABEZADO Y BOTONES DE ACCIÓN */}
       <div
         style={{
           display: 'flex',
@@ -289,6 +298,7 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
                 fechaTitulo: new Date().toLocaleString(),
                 cantidadPedidos: pedidos.length,
                 totalGeneral,
+                totalDomicilios,
                 totalEfectivo,
                 totalTransferencia,
                 totalProductosBase,
@@ -332,31 +342,47 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
           gap: '12px',
           marginBottom: '24px',
         }}
       >
         <div style={estilos.tarjeta}>
-          <span style={estilos.etiqueta}>Total Ventas ({pedidos.length} pedidos)</span>
+          <span style={estilos.etiqueta}>Ventas Pizzería ({pedidos.length} pedidos)</span>
           <strong style={{ ...estilos.valor, color: '#16a34a' }}>
             ${totalGeneral.toLocaleString()}
           </strong>
+          <span style={{ fontSize: '11px', color: '#64748b' }}>No incluye domicilios</span>
         </div>
+
+        {/* TARJETA SEPARADA PARA LIQUIDAR AL DOMICILIARIO */}
+        <div style={{ ...estilos.tarjeta, borderColor: '#fdba74', backgroundColor: '#fff7ed' }}>
+          <span style={{ ...estilos.etiqueta, color: '#9a3412', fontWeight: 'bold' }}>
+            🛵 Domiciliarios ({cantidadDomicilios} envíos)
+          </span>
+          <strong style={{ ...estilos.valor, color: '#c2410c' }}>
+            ${totalDomicilios.toLocaleString()}
+          </strong>
+          <span style={{ fontSize: '11px', color: '#9a3412' }}>Rubro externo (no es venta)</span>
+        </div>
+
         <div style={estilos.tarjeta}>
-          <span style={estilos.etiqueta}>💵 En Caja (Efectivo)</span>
+          <span style={estilos.etiqueta}>💵 Efectivo Pizzería</span>
           <strong style={estilos.valor}>${totalEfectivo.toLocaleString()}</strong>
         </div>
+
         <div style={estilos.tarjeta}>
-          <span style={estilos.etiqueta}>📲 Transferencias</span>
+          <span style={estilos.etiqueta}>📲 Transferencias Pizzería</span>
           <strong style={estilos.valor}>${totalTransferencia.toLocaleString()}</strong>
         </div>
+
         <div style={estilos.tarjeta}>
           <span style={estilos.etiqueta}>🍕 Platos / Bebidas Base</span>
           <strong style={{ ...estilos.valor, color: '#2563eb' }}>
             ${totalProductosBase.toLocaleString()}
           </strong>
         </div>
+
         <div style={estilos.tarjeta}>
           <span style={estilos.etiqueta}>🧀 Total Adiciones</span>
           <strong style={{ ...estilos.valor, color: '#ea580c' }}>
@@ -365,7 +391,7 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
         </div>
       </div>
 
-      {/* TABLA DISCRIMINADA DE PRODUCTOS Y ADICIONES DE LA JORNADA */}
+      {/* TABLA DISCRIMINADA DE PRODUCTOS Y ADICIONES */}
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -461,10 +487,10 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
                     📅 {cierre.fechaCierre} ({cierre.cantidadPedidos} pedidos)
                   </div>
                   <div style={{ fontSize: '13px', color: '#475569', marginTop: '4px' }}>
-                    Total: <strong>${cierre.totalGeneral.toLocaleString()}</strong> | Efectivo: $
+                    Ventas Pizzería: <strong>${cierre.totalGeneral.toLocaleString()}</strong> | 🛵 Domicilios: $
+                    {(cierre.totalDomicilios || 0).toLocaleString()} | Efectivo: $
                     {cierre.totalEfectivo.toLocaleString()} | Transf: $
-                    {cierre.totalTransferencia.toLocaleString()} | Adiciones: $
-                    {cierre.totalAdiciones.toLocaleString()}
+                    {cierre.totalTransferencia.toLocaleString()}
                   </div>
                 </div>
 
@@ -476,6 +502,7 @@ export function ReporteDiario({ pedidos, onReiniciarJornada }: ReporteDiarioProp
                         fechaTitulo: cierre.fechaCierre,
                         cantidadPedidos: cierre.cantidadPedidos,
                         totalGeneral: cierre.totalGeneral,
+                        totalDomicilios: cierre.totalDomicilios || 0,
                         totalEfectivo: cierre.totalEfectivo,
                         totalTransferencia: cierre.totalTransferencia,
                         totalProductosBase: cierre.totalProductosBase,
@@ -538,7 +565,7 @@ const estilos = {
     padding: '14px',
     display: 'flex',
     flexDirection: 'column' as const,
-    gap: '6px',
+    gap: '4px',
   },
   etiqueta: {
     fontSize: '13px',

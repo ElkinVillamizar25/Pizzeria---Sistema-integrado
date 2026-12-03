@@ -3,7 +3,8 @@ export type CategoriaProducto =
   | 'Pizzas Tradicionales'
   | 'Combos'
   | 'Bebidas'
-  | 'Adiciones';
+  | 'Adiciones'
+  | (string & {});
 
 export interface Producto {
   id: number;
@@ -23,11 +24,15 @@ export interface ProductoMenu {
 }
 
 export type MetodoPago = 'Efectivo' | 'Transferencia';
+export type CanalPedido = 'Domicilio' | 'Para Llevar' | 'Mesa';
 
 export interface DatosCliente {
   nombre: string;
+  telefono: string; // <-- Teléfono obligatorio
   direccion: string;
   metodoPago: MetodoPago;
+  tipoEntrega?: CanalPedido;
+  costoDomicilio?: number;
 }
 
 export interface ItemCarrito {
@@ -37,8 +42,6 @@ export interface ItemCarrito {
   adiciones: ProductoMenu[];
   subtotal: number;
 }
-
-export type CanalPedido = 'Domicilio' | 'Para Llevar' | 'Mesa';
 
 export interface ClientePizzeria {
   id: string;

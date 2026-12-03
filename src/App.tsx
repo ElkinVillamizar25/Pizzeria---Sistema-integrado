@@ -1,6 +1,12 @@
 import { useState, useEffect, type SyntheticEvent } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
-import type { DatosCliente, ItemCarrito, ClientePizzeria, ProductoMenu } from './types/pizzeria';
+import type {
+  DatosCliente,
+  ItemCarrito,
+  ClientePizzeria,
+  ProductoMenu,
+  CanalPedido,
+} from './types/pizzeria';
 import { FormularioCliente } from './components/FormularioCliente';
 import { MenuProductos } from './components/MenuProductos';
 import { GestorMesas } from './components/GestorMesa';
@@ -28,25 +34,27 @@ const MENU_INICIAL: ProductoMenu[] = [
   { id: 6, nombre: 'Tocineta Extra', precio: 4500, categoria: 'Adiciones', disponible: true },
 ];
 
-// Función auxiliar blindada para calcular el subtotal real de cada línea del carrito
+// Función auxiliar blindada para calcular el subtotal real de cada ítem
 const calcularSubtotalItem = (item: ItemCarrito): number => {
   const precioBase = Number(item.producto?.precio || 0);
-  const precioAdiciones = (item.adiciones || []).reduce(
-    (sum, ad) => sum + Number(ad.precio || 0),
+  const sumaAdiciones = (item.adiciones || []).reduce(
+    (acc, ad) => acc + Number(ad?.precio || 0),
     0
   );
   const cantidad = Number(item.cantidad || 1);
-  return (precioBase + precioAdiciones) * cantidad;
+  return (precioBase + sumaAdiciones) * cantidad;
 };
 
 export function App() {
-  // Estados de la Aplicación
   const [cliente, setCliente] = useState<DatosCliente | null>(null);
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
   const [enviando, setEnviando] = useState<boolean>(false);
   const [itemEnEdicion, setItemEnEdicion] = useState<ItemCarrito | null>(null);
 
-  // Estado persistente de Pedidos del Día
+  // Estados de Entrega y Domicilio
+  const [tipoEntrega, setTipoEntrega] = useState<CanalPedido>('Domicilio');
+  const [costoDomicilio, setCostoDomicilio] = useState<string>('');
+
   const [historialPedidos, setHistorialPedidos] = useState<Pedido[]>(() => {
     const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PEDIDOS);
     if (!guardados) return [];
@@ -57,7 +65,6 @@ export function App() {
     }
   });
 
-  // Estado global para el Directorio de Clientes Frecuentes
   const [clientes, setClientes] = useState<ClientePizzeria[]>(() => {
     const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_CLIENTES);
     if (!guardados) return [];
@@ -68,7 +75,6 @@ export function App() {
     }
   });
 
-  // Estado global de Productos
   const [productos, setProductos] = useState<ProductoMenu[]>(() => {
     const guardados = localStorage.getItem(CLAVE_LOCALSTORAGE_PRODUCTOS);
     if (!guardados) return MENU_INICIAL;
@@ -93,7 +99,6 @@ export function App() {
 
   const location = useLocation();
 
-  // Funciones del CRUD de Menú
   const handleAgregarProducto = (nuevo: ProductoMenu) => {
     setProductos((prev) => [nuevo, ...prev]);
   };
@@ -106,7 +111,6 @@ export function App() {
     setProductos((prev) => prev.filter((p) => p.id !== id));
   };
 
-  // Función auxiliar para resaltar el enlace activo según la URL actual
   const obtenerEstiloLink = (path: string) => {
     const esActivo = location.pathname === path;
     return {
@@ -120,7 +124,6 @@ export function App() {
     };
   };
 
-  // Manejadores del Directorio de Clientes
   const handleAgregarCliente = (nuevoCliente: ClientePizzeria) => {
     setClientes((prev) => [nuevoCliente, ...prev]);
   };
@@ -145,14 +148,14 @@ export function App() {
     );
   };
 
-  // Lógica del Carrito con cálculo exacto
   const handleAgregarAlCarrito = (nuevoItem: ItemCarrito) => {
     const cantidadNormalizada = Number(nuevoItem.cantidad || 1);
     const itemNormalizado: ItemCarrito = {
       ...nuevoItem,
       cantidad: cantidadNormalizada,
-      subtotal: calcularSubtotalItem({ ...nuevoItem, cantidad: cantidadNormalizada }),
+      adiciones: nuevoItem.adiciones || [],
     };
+    itemNormalizado.subtotal = calcularSubtotalItem(itemNormalizado);
 
     setCarrito((pre) => {
       const existeIndice = pre.findIndex((item) => {
@@ -182,7 +185,6 @@ export function App() {
     });
   };
 
-  // Manejadores de Edición / Eliminación en Carrito
   const handleEliminarItemCarrito = (idUnico: string) => {
     setCarrito((prev) => prev.filter((item) => item.idUnico !== idUnico));
   };
@@ -223,10 +225,12 @@ export function App() {
     setItemEnEdicion(null);
   };
 
-  // Suma total recalculada dinámicamente sobre todos los ítems del carrito
-  const totalPagar = carrito.reduce((acc, item) => acc + calcularSubtotalItem(item), 0);
+  // Cálculo exacto y actualizado en tiempo real de todos los ítems del carrito
+  const totalVentaPizzeria = carrito.reduce((acc, item) => acc + calcularSubtotalItem(item), 0);
+  const valorDomicilioNumerico =
+    tipoEntrega === 'Domicilio' ? Math.max(0, Number(costoDomicilio || 0)) : 0;
+  const totalACobrarCliente = totalVentaPizzeria + valorDomicilioNumerico;
 
-  // Lógica de Enviar Pedido a Cocina
   const handleFinalizarPedido = async (e: SyntheticEvent) => {
     e.preventDefault();
     if (!cliente || carrito.length === 0) return;
@@ -238,7 +242,7 @@ export function App() {
         subtotal: calcularSubtotalItem(item),
       }));
 
-      const totalExactoPedido = itemsConSubtotalesExactos.reduce(
+      const totalExactoVenta = itemsConSubtotalesExactos.reduce(
         (acc, item) => acc + item.subtotal,
         0
       );
@@ -246,9 +250,15 @@ export function App() {
       const nuevoPedido: Pedido = {
         id: Date.now(),
         fecha: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        cliente: cliente,
+        cliente: {
+          ...cliente,
+          tipoEntrega,
+          costoDomicilio: valorDomicilioNumerico,
+        },
         items: itemsConSubtotalesExactos,
-        total: totalExactoPedido,
+        total: totalExactoVenta, // Venta neta de la pizzería (excluye domicilio)
+        tipoEntrega,
+        costoDomicilio: valorDomicilioNumerico,
         metodoPago: cliente.metodoPago,
         estado: 'Pendiente',
         fechaCreacion: Date.now(),
@@ -256,7 +266,10 @@ export function App() {
 
       setHistorialPedidos((prev) => [nuevoPedido, ...prev]);
       setCarrito([]);
-      alert(`¡Pedido enviado a cocina con éxito!\nTotal a cobrar: $${totalExactoPedido.toLocaleString()}`);
+      setCostoDomicilio('');
+      alert(
+        `¡Pedido enviado a cocina con éxito!\nVenta Pizzería: $${totalExactoVenta.toLocaleString()}\nDomicilio: $${valorDomicilioNumerico.toLocaleString()}\nTotal con Domicilio: $${totalACobrarCliente.toLocaleString()}`
+      );
     } catch (err) {
       alert('Error registrando el pedido');
     } finally {
@@ -298,7 +311,6 @@ export function App() {
         <Link to="/analizador" style={obtenerEstiloLink('/analizador')}>📊 Rentabilidad</Link>
       </nav>
 
-      {/* CONFIGURACIÓN DE RUTAS */}
       <Routes>
         {/* RUTA 1: VISTA DE TOMA DE PEDIDOS (INICIO) */}
         <Route
@@ -310,7 +322,7 @@ export function App() {
               ) : (
                 <div style={estilos.bannerCliente}>
                   <span>
-                    👤 <strong>{cliente.nombre}</strong> ({cliente.direccion}) - 💳 Pago:{' '}
+                    👤 <strong>{cliente.nombre}</strong> (📞 {cliente.telefono}) - {cliente.direccion} - 💳 Pago:{' '}
                     {cliente.metodoPago || 'Efectivo'}
                   </span>
                   <button onClick={() => setCliente(null)} style={estilos.btnEditarCliente}>
@@ -412,9 +424,137 @@ export function App() {
                     })}
                   </div>
 
-                  <h3 style={{ textAlign: 'right', color: '#1f2937', fontSize: '22px' }}>
-                    Total a Cobrar: ${totalPagar.toLocaleString()}
-                  </h3>
+                  {/* SELECTOR DE TIPO DE ENTREGA Y TARIFAS RÁPIDAS DE DOMICILIO */}
+                  <div
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      padding: '16px',
+                      marginBottom: '16px',
+                    }}
+                  >
+                    <div style={{ fontWeight: 'bold', marginBottom: '10px', color: '#1e293b' }}>
+                      🚚 Modalidad de Entrega:
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '10px', marginBottom: tipoEntrega === 'Domicilio' ? '14px' : '0' }}>
+                      <button
+                        type="button"
+                        onClick={() => setTipoEntrega('Domicilio')}
+                        style={{
+                          flex: 1,
+                          padding: '10px',
+                          borderRadius: '6px',
+                          border: tipoEntrega === 'Domicilio' ? '2px solid #ea580c' : '1px solid #cbd5e1',
+                          backgroundColor: tipoEntrega === 'Domicilio' ? '#fff7ed' : '#ffffff',
+                          fontWeight: 'bold',
+                          color: tipoEntrega === 'Domicilio' ? '#c2410c' : '#475569',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        🛵 Domicilio
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTipoEntrega('Para Llevar');
+                          setCostoDomicilio('');
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: '10px',
+                          borderRadius: '6px',
+                          border: tipoEntrega === 'Para Llevar' ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                          backgroundColor: tipoEntrega === 'Para Llevar' ? '#eff6ff' : '#ffffff',
+                          fontWeight: 'bold',
+                          color: tipoEntrega === 'Para Llevar' ? '#1d4ed8' : '#475569',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        🛍️ Pasar a Recoger
+                      </button>
+                    </div>
+
+                    {tipoEntrega === 'Domicilio' && (
+                      <div>
+                        <label style={{ fontSize: '13px', fontWeight: 'bold', color: '#334155', display: 'block', marginBottom: '6px' }}>
+                          Tarifa de Domicilio:
+                        </label>
+                        
+                        {/* BOTONES RÁPIDOS DE TARIFA */}
+                        <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+                          {[3000, 4000, 5000].map((tarifa) => (
+                            <button
+                              key={tarifa}
+                              type="button"
+                              onClick={() => setCostoDomicilio(tarifa.toString())}
+                              style={{
+                                flex: 1,
+                                padding: '6px',
+                                borderRadius: '4px',
+                                border: Number(costoDomicilio) === tarifa ? '2px solid #16a34a' : '1px solid #cbd5e1',
+                                backgroundColor: Number(costoDomicilio) === tarifa ? '#f0fdf4' : '#ffffff',
+                                fontWeight: 'bold',
+                                color: Number(costoDomicilio) === tarifa ? '#166534' : '#334155',
+                                cursor: 'pointer',
+                                fontSize: '13px',
+                              }}
+                            >
+                              ${tarifa.toLocaleString()}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                          <span style={{ fontSize: '13px', color: '#64748b' }}>Otro valor personalizado ($):</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="500"
+                            value={costoDomicilio}
+                            onChange={(e) => setCostoDomicilio(e.target.value)}
+                            placeholder="Ej: 3500"
+                            style={{
+                              padding: '8px 12px',
+                              borderRadius: '6px',
+                              border: '1px solid #94a3b8',
+                              fontSize: '14px',
+                              width: '140px',
+                              textAlign: 'right',
+                              fontWeight: 'bold',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* RESUMEN DISCRIMINADO DE TOTALES EN TIEMPO REAL */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '8px',
+                      padding: '14px 18px',
+                      marginBottom: '16px',
+                      textAlign: 'right',
+                    }}
+                  >
+                    <div style={{ fontSize: '15px', color: '#475569', marginBottom: '4px' }}>
+                      Subtotal Productos (Pizzería): <strong>${totalVentaPizzeria.toLocaleString()}</strong>
+                    </div>
+                    {tipoEntrega === 'Domicilio' && (
+                      <div style={{ fontSize: '15px', color: '#ea580c', marginBottom: '6px' }}>
+                        Servicio Domicilio (Domiciliario):{' '}
+                        <strong>+${valorDomicilioNumerico.toLocaleString()}</strong>
+                      </div>
+                    )}
+                    <div style={{ fontSize: '21px', fontWeight: 'bold', color: '#0f172a', borderTop: '1px solid #e2e8f0', paddingTop: '8px' }}>
+                      Total con Domicilio: ${totalACobrarCliente.toLocaleString()}
+                    </div>
+                  </div>
 
                   <button
                     onClick={handleFinalizarPedido}
@@ -426,7 +566,7 @@ export function App() {
                   >
                     {enviando
                       ? 'Enviando Pedido...'
-                      : `Confirmar y Enviar Pedido ($${totalPagar.toLocaleString()})`}
+                      : `Confirmar y Enviar Pedido (Cobrar $${totalACobrarCliente.toLocaleString()})`}
                   </button>
                 </div>
               )}
@@ -493,7 +633,7 @@ export function App() {
         <Route path="/analizador" element={<AnalizadorRentabilidad />} />
       </Routes>
 
-      {/* MODAL DE EDICIÓN DE ADICIONES DE ÍTEM DE CARRITO */}
+      {/* MODAL DE EDICIÓN DE ADICIONES */}
       {itemEnEdicion && (
         <ModalEditarItem
           item={itemEnEdicion}
@@ -506,7 +646,6 @@ export function App() {
   );
 }
 
-// COMPONENTE MODAL INTERNO DE EDICIÓN DE ADICIONES
 function ModalEditarItem({
   item,
   listaAdiciones,
@@ -645,7 +784,7 @@ const estilosModal = {
   overlay: {
     position: 'fixed' as const,
     top: 0,
-    left: 0,
+    left: '0',
     right: 0,
     bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.5)',
