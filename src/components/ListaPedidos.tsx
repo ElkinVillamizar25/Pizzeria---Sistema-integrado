@@ -29,6 +29,7 @@ const obtenerSubtotalReal = (item: ItemCarrito): number => {
 };
 
 export function ListaPedidos({ pedidos, onCambiarEstadoPedido }: ListaPedidosProps) {
+  // Función para imprimir la comanda en tirilla
   const imprimirComanda = (pedido: Pedido) => {
     const ventana = window.open('', '_blank', 'width=340,height=750');
     if (!ventana) {
@@ -125,6 +126,56 @@ export function ListaPedidos({ pedidos, onCambiarEstadoPedido }: ListaPedidosPro
       </html>
     `);
     ventana.document.close();
+  };
+
+  // Función para compartir el pedido por WhatsApp con el domiciliario o cliente
+  const compartirPorWhatsApp = (pedido: Pedido) => {
+    const subtotalPizzeria = pedido.items.reduce((acc, item) => acc + obtenerSubtotalReal(item), 0);
+    const entrega = pedido.tipoEntrega || pedido.cliente.tipoEntrega || 'Domicilio';
+    const domicilio =
+      entrega === 'Domicilio'
+        ? Number(pedido.costoDomicilio ?? pedido.cliente.costoDomicilio ?? 0)
+        : 0;
+    const totalConDomicilio = subtotalPizzeria + domicilio;
+
+    let textoItems = pedido.items
+      .map((item) => {
+        let detalle = `▪️ ${item.cantidad}x ${item.producto.nombre} ($${(
+          Number(item.producto.precio) * Number(item.cantidad)
+        ).toLocaleString()})`;
+        if (item.adiciones && item.adiciones.length > 0) {
+          const adicionesStr = item.adiciones
+            .map((ad) => `\n   └ + ${ad.nombre} (+$${Number(ad.precio).toLocaleString()})`)
+            .join('');
+          detalle += adicionesStr;
+        }
+        return detalle;
+      })
+      .join('\n');
+
+    const mensaje = 
+`🍕 *TOSCA PIZZA - ORDEN #${pedido.id.toString().slice(-4)}* 🍕
+🕒 Hora: ${pedido.fecha}
+📦 Modalidad: *${entrega.toUpperCase()}*
+
+👤 *Cliente:* ${pedido.cliente.nombre}
+📞 *Celular:* ${pedido.cliente.telefono}
+${entrega === 'Domicilio' ? `📍 *Dirección:* ${pedido.cliente.direccion}` : ''}
+💳 *Pago:* ${pedido.metodoPago.toUpperCase()}
+
+📜 *Detalle del Pedido:*
+${textoItems}
+
+--------------------------
+💵 Subtotal Productos: *$${subtotalPizzeria.toLocaleString()}*
+${entrega === 'Domicilio' ? `🛵 Servicio Domicilio: *+$${domicilio.toLocaleString()}*` : ''}
+💰 *TOTAL A COBRAR:* *$${totalConDomicilio.toLocaleString()}*
+--------------------------
+¡Gracias por preferir Tosca Pizza! 🔥`;
+
+    // Codifica el mensaje para la URL de WhatsApp
+    const urlWhatsApp = `https://api.whatsapp.com/send?text=${encodeURIComponent(mensaje)}`;
+    window.open(urlWhatsApp, '_blank');
   };
 
   return (
@@ -248,15 +299,25 @@ export function ListaPedidos({ pedidos, onCambiarEstadoPedido }: ListaPedidosPro
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 'bold' }}>Estado: {pedido.estado}</span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
                     <button
                       type="button"
                       onClick={() => imprimirComanda(pedido)}
-                      style={{ backgroundColor: '#334155', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                      style={{ flex: 1, backgroundColor: '#334155', color: '#fff', border: 'none', padding: '8px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
                     >
-                      🖨️ Imprimir Comanda
+                      🖨️ Imprimir
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => compartirPorWhatsApp(pedido)}
+                      style={{ flex: 1, backgroundColor: '#16a34a', color: '#fff', border: 'none', padding: '8px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                    >
+                      💬 WhatsApp
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
+                    <span style={{ fontWeight: 'bold', fontSize: '13px' }}>Estado: {pedido.estado}</span>
                   </div>
 
                   <div style={{ display: 'flex', gap: '6px' }}>
@@ -267,7 +328,7 @@ export function ListaPedidos({ pedidos, onCambiarEstadoPedido }: ListaPedidosPro
                         onClick={() => onCambiarEstadoPedido(pedido.id, est)}
                         style={{
                           flex: 1,
-                          padding: '6px 4px',
+                          padding: '6px 2px',
                           fontSize: '11px',
                           borderRadius: '4px',
                           border: 'none',
